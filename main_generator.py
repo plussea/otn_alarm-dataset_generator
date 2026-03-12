@@ -23,6 +23,11 @@ from generator.scenario_sampler import ScenarioSampler
 from generator.data_collector import DataCollector
 from generator.alarm_exporter import AlarmExporter
 
+try:
+    from merge_alarm_datasets import merge_alarm_datasets
+except ImportError:
+    merge_alarm_datasets = None
+
 from core.simulation_engine import OTNSimulationEngine, SimulationRequest
 
 
@@ -256,6 +261,14 @@ def main():
     print(f"  Total Records: {result['total_records']}")
     print(f"  Topology Files: {len(result['topology_files'])}")
     print(f"  Output Directory: {os.path.abspath(config.alarm_dataset_dir)}")
+
+    # Merge all datasets into sim_alarm_datasets.csv
+    if merge_alarm_datasets:
+        print("\n" + "-" * 50)
+        print("Merging all datasets...")
+        success = merge_alarm_datasets()
+        if success:
+            print("✓ Merged dataset created: data/sim_alarm_datasets.csv")
 
 
 if __name__ == "__main__":

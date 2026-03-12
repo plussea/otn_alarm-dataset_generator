@@ -3,7 +3,8 @@
     "allow": [
       "Bash(python main_generator.py --demo)",
       "Bash(git restore:*)",
-      "Bash(git checkout:*)"
+      "Bash(git checkout:*)",
+      "Bash(python merge_alarm_datasets.py)"
     ]
   }
 }
