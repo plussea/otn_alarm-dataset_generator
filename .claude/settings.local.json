@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python main_generator.py --demo)",
+      "Bash(git restore:*)",
+      "Bash(git checkout:*)"
+    ]
+  }
+}
