@@ -1,0 +1,96 @@
+"""
+Configuration module for OTN alarm sample generator.
+All configurable parameters are centralized here for easy adjustment.
+"""
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Tuple
+import os
+
+
+class GeneratorMode(Enum):
+    """Generator operation modes"""
+    DEMO = "demo"
+    FULL = "full"
+
+
+@dataclass
+class GeneratorConfig:
+    """Configuration for alarm sample generator"""
+
+    # Episode/Step configuration
+    episode_count: int = 50
+    steps_per_episode: int = 100
+
+    # Demo mode configuration
+    demo_episodes: int = 2
+    demo_steps: int = 10
+
+    # Topology configuration
+    mesh_probability: float = 0.9
+    node_count_range: Tuple[int, int] = (10, 20)
+    mesh_connectivity: float = 0.4
+
+    # Time configuration
+    start_time_str: str = "2025/3/5 10:15"
+    step_intervals: Tuple[int, int, int] = (6, 12, 72)  # hours
+
+    # Service configuration
+    service_coverage_range: Tuple[float, float] = (0.6, 0.9)
+    service_count: int = 8
+
+    # Output directories
+    topology_dir: str = "data/topology"
+    alarm_dataset_dir: str = "data/alarm_datasets"
+
+    # Random seed for reproducibility
+    seed: int = 42
+
+    # Alarm severity mapping (internal -> Chinese display)
+    SEVERITY_MAP = {
+        "CRITICAL": "紧急",
+        "MAJOR": "重要",
+        "MINOR": "次要",
+        "WARNING": "提示"
+    }
+
+    # Node type mapping (for display)
+    NODE_TYPE_MAP = {
+        "NE": "Optical Node",
+        "OA": "Optical Amplifier"
+    }
+
+
+# Default configuration instance
+DEFAULT_CONFIG = GeneratorConfig()
+
+
+def ensure_dirs(config: GeneratorConfig = None):
+    """
+    Ensure output directories exist.
+
+    Args:
+        config: Configuration instance (uses DEFAULT_CONFIG if None)
+    """
+    if config is None:
+        config = DEFAULT_CONFIG
+
+    os.makedirs(config.topology_dir, exist_ok=True)
+    os.makedirs(config.alarm_dataset_dir, exist_ok=True)
+    print(f"Output directories prepared:\n- Topology: {config.topology_dir}\n- Alarm datasets: {config.alarm_dataset_dir}")
+
+
+if __name__ == "__main__":
+    # Test configuration loading
+    print("OTN Alarm Sample Generator Configuration")
+    print("=" * 50)
+    config = DEFAULT_CONFIG
+    print(f"Episode count: {config.episode_count}")
+    print(f"Steps per episode: {config.steps_per_episode}")
+    print(f"Mesh probability: {config.mesh_probability}")
+    print(f"Node count range: {config.node_count_range}")
+    print(f"Step intervals: {config.step_intervals}")
+    print(f"Service coverage: {config.service_coverage_range}")
+
+    ensure_dirs(config)
