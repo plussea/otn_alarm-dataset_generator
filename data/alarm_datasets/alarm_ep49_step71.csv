@@ -1,0 +1,3 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+紧急,OTS_LOS,N1,0-subrack-9-K1SL16-1(IN11/IN12)-OTU3:9-OTU1:40,2041/12/28 10:15,Topology_ring10_1
+紧急,OSC_LOS,N2,0-subrack-1-K1EL16-4(OUT14/OUT15)-OCh:16-OTU3:7,2041/12/28 10:15,Topology_ring10_1

@@ -1,0 +1,5 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+紧急,DBMS_ERROR,N14,1-subrack-5-K1OB2-3(IN13/IN14)-OTU2:10-OCh:20,2035/02/27 04:15,Topology_mesh16_1
+次要,STORAGE_FAIL,N14,0-subrack-12-K1EL4-4(IN14/IN15)-OTU4:4,2035/02/27 04:15,Topology_mesh16_1
+次要,DB_MEM_DIFF,N14,1-subrack-15-K1EL4-4(IN4/IN5)-ODU2e:10-ODU2e:9,2035/02/27 04:15,Topology_mesh16_1
+次要,CFG_DATASAVE_FAIL,N14,1-subrack-8-K1OP2-1(OUT1/OUT2)-ODU1:13,2035/02/27 04:15,Topology_mesh16_1

@@ -1,0 +1,5 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+紧急,BUS_ERR,N7,1-subrack-9-K1SL16-1(IN1/IN2)-OCh:2-ODU2e:14,2037/10/25 22:15,Topology_mesh11_4
+次要,COMMUN_FAIL,N7,2-subrack-16-TNK3SLO1-2(OUT2/OUT3)-ODU2:8,2037/10/25 22:15,Topology_mesh11_4
+次要,HARD_ERR,N7,1-subrack-7-K1SL64-3(IN23/IN24)-OTU3:6-OTU4:1,2037/10/25 22:15,Topology_mesh11_4
+次要,XCP_DEGRADE,N7,1-subrack-8-TNG1SL16-2(OUT2/OUT3)-OTU1:4,2037/10/25 22:15,Topology_mesh11_4

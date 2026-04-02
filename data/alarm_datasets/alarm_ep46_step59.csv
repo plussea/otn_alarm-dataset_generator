@@ -1,0 +1,4 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+次要,PTP_ATTR_MISMATCH,N2,0-subrack-9-TNG2SLO1-3(IN13/IN14)-OTU4:1,2040/12/19 10:15,Topology_ring12_2
+次要,PTP_SYNC_LOS,N2,0-subrack-16-TNK3SLO1-4(OUT4/OUT5)-OCh:6,2040/12/19 10:15,Topology_ring12_2
+次要,TIME_LOCK_FAIL,N2,0-subrack-1-TNG3SLO1-4(OUT4/OUT5)-OTU3:4-OTU1:19,2040/12/19 10:15,Topology_ring12_2

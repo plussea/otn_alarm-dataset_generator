@@ -1,0 +1,3 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+紧急,OTS_LOS,N14,2-subrack-8-K1UNQ2-2(OUT2/OUT3)-OCh:22,2028/05/21 16:15,Topology_mesh20_1
+紧急,OSC_LOS,N15,2-subrack-15-K1SL64-3(LINE3/LINE4)-OTU4:1,2028/05/21 16:15,Topology_mesh20_1

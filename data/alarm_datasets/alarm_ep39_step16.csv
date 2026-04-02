@@ -1,0 +1,4 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+次要,PTP_ATTR_MISMATCH,N8,1-subrack-11-K1SL16-4(OUT24/OUT25)-OCh:32,2038/07/01 10:15,Topology_mesh13_5
+次要,PTP_SYNC_LOS,N8,2-subrack-13-K1UNQ2-3(OUT13/OUT14)-OTU4:1-OTU1:6,2038/07/01 10:15,Topology_mesh13_5
+次要,TIME_LOCK_FAIL,N8,1-subrack-9-TNG2SLO1-3(OUT23/OUT24)-ODU4:4,2038/07/01 10:15,Topology_mesh13_5

@@ -1,0 +1,4 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+次要,TPN_MISMATCH,N14,2-subrack-5-TNG2SLO1-1(IN1/IN2)-ODU0:12,2033/08/27 22:15,Topology_mesh17_2
+次要,OSUFLEX_LOFLOM,N14,1-subrack-13-K1EL4-2(IN22/IN23)-ODU4:4-OTU4:2,2033/08/27 22:15,Topology_mesh17_2
+次要,OSUFLEX_PM_AIS,N14,2-subrack-2-K1QN2-2(IN22/IN23)-OTU3:4,2033/08/27 22:15,Topology_mesh17_2

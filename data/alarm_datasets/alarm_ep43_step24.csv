@@ -1,0 +1,6 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+次要,SYNC_C_LOS,N2,0-subrack-2-TNG2SLO1-4(LINE4/LINE5)-OTU2:2-OCh:3,2039/11/05 10:15,Topology_mesh18_7
+次要,LTI,N2,0-subrack-11-K1QN2-1(LINE1/LINE2)-OCh:33-ODU1:30,2039/11/05 10:15,Topology_mesh18_7
+次要,R_SLIP,N2,0-subrack-14-TNK2SLO1-4(IN14/IN15)-ODU1:36,2039/11/05 10:15,Topology_mesh18_7
+次要,R_OOF,N2,0-subrack-7-K1OB1-2(IN2/IN3)-ODU1:36,2039/11/05 10:15,Topology_mesh18_7
+次要,OTUk_LOF,N2,0-subrack-5-TNG2SLO1-2(OUT22/OUT23)-OTU4:2-OCh:18,2039/11/05 10:15,Topology_mesh18_7

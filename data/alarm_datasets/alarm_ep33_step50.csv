@@ -1,0 +1,7 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+重要,LSR_WILL_DIE,N9,2-subrack-16-TNG3SLO1-2(IN2/IN3)-OCh:24,2036/07/07 10:15,Topology_mesh17_3
+次要,LSR_BCM_ALM,N9,2-subrack-6-K1OP2-2(OUT2/OUT3)-OTU1:20-ODU1:36,2036/07/07 10:15,Topology_mesh17_3
+重要,OCH_LOS_P,N8,1-subrack-3-K1EL16-2(IN12/IN13)-OTU1:14-OTU1:7,2036/07/07 10:15,Topology_mesh17_3
+重要,OCH_LOS_P,N5,1-subrack-2-TNK2SLO1-4(OUT24/OUT25)-OTU3:2-OCh:34,2036/07/07 10:15,Topology_mesh17_3
+重要,OCH_LOS_P,N11,0-subrack-7-K1EL4-4(CLIENT4/CLIENT5)-OTU4:4,2036/07/07 10:15,Topology_mesh17_3
+重要,OCH_LOS_P,N15,1-subrack-9-K1OP2-2(OUT2/OUT3)-OTU3:8,2036/07/07 10:15,Topology_mesh17_3

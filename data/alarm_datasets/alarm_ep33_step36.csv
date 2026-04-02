@@ -1,0 +1,5 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+次要,ETHOAM_SELF_LOOP,N13,1-subrack-7-K1QN2-4(OUT4/OUT5)-OTU4:3,2036/06/18 22:15,Topology_mesh17_3
+次要,FLOW_OVER,N13,1-subrack-5-K1QN2-1(IN1/IN2)-ODU2e:5,2036/06/18 22:15,Topology_mesh17_3
+次要,PORT_EXC_TRAFFIC,N13,1-subrack-1-K1OB1-1(OUT1/OUT2)-OTU2:11,2036/06/18 22:15,Topology_mesh17_3
+次要,STORM_CUR_QUENUM_OVER,N13,0-subrack-2-TNG1SL16-2(IN12/IN13)-OTU3:2,2036/06/18 22:15,Topology_mesh17_3

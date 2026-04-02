@@ -1,0 +1,4 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
+重要,LSR_WILL_DIE,N4,1-subrack-15-TNG2SLO1-4(LINE4/LINE5)-ODU1:37-ODU0:42,2028/08/07 04:15,Topology_mesh20_1
+次要,LSR_BCM_ALM,N4,1-subrack-9-K1OP2-2(IN12/IN13)-OTU4:4-OTU1:15,2028/08/07 04:15,Topology_mesh20_1
+重要,OCH_LOS_P,N14,2-subrack-15-TNK3SLO1-4(LINE4/LINE5)-OTU3:6-OCh:33,2028/08/07 04:15,Topology_mesh20_1
