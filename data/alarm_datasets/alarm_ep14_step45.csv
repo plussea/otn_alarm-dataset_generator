@@ -1,3 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,ALS_TRIGGERED,N1,0-subrack-13-K1SL16-3(OUT13/OUT14)-OTU4:4-OTU1:7,2029/11/18 10:15,Topology_mesh15_3
-重要,LASER_SHUT,N15,1-subrack-2-K1OB2-1(IN21/IN22)-ODU2e:4-ODU3:5,2029/11/18 10:15,Topology_mesh15_3

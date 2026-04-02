@@ -1,3 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-次要,LASER_MODULE_MISMATCH,N6,1-subrack-13-K1EL4-3(IN3/IN4)-ODU4:1,2037/12/02 16:15,Topology_mesh11_4
-重要,OCH_LOS_P,N10,0-subrack-16-K1OB1-3(LINE3/LINE4)-OTU3:2-OTU4:2,2037/12/02 16:15,Topology_mesh11_4

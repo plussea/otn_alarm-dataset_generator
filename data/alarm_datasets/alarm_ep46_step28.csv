@@ -1,5 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-紧急,DBMS_ERROR,N8,1-subrack-8-K1EL16-4(LINE4/LINE5)-ODU2:8,2040/11/24 04:15,Topology_ring12_2
-次要,STORAGE_FAIL,N8,0-subrack-8-K1EL16-3(OUT3/OUT4)-ODU1:10-OTU4:2,2040/11/24 04:15,Topology_ring12_2
-次要,DB_MEM_DIFF,N8,0-subrack-14-K1EL4-3(IN3/IN4)-OTU4:4-OTU3:8,2040/11/24 04:15,Topology_ring12_2
-次要,CFG_DATASAVE_FAIL,N8,2-subrack-13-TNG1SL16-2(OUT12/OUT13)-OCh:20,2040/11/24 04:15,Topology_ring12_2

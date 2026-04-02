@@ -1,3 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,IN_PWR_HIGH,N1,0-subrack-12-K1OP2-4(IN14/IN15)-ODU2e:1,2039/05/02 16:15,Topology_mesh10_2
-重要,SUM_INPWR_HI,N8,0-subrack-7-TNG2SLO1-2(LINE2/LINE3)-OCh:32-ODU2e:15,2039/05/02 16:15,Topology_mesh10_2

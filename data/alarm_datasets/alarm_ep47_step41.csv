@@ -1,4 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,PUMP_OFFLINE,N7,0-subrack-16-TNG1SL16-1(LINE1/LINE2)-ODU0:37-OTU4:4,2041/03/19 10:15,Topology_mesh16_3
-次要,PUM_BCM_ALM,N7,0-subrack-10-TNG1SL64-1(IN1/IN2)-ODU3:7,2041/03/19 10:15,Topology_mesh16_3
-重要,OCH_LOS_P,N16,0-subrack-8-K1SL64-2(IN12/IN13)-OCh:27,2041/03/19 10:15,Topology_mesh16_3

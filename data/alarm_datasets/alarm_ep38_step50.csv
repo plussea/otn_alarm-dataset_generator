@@ -1,2 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,IN_PWR_LOW,N10,0-subrack-8-K1OP2-3(OUT13/OUT14)-ODU2:4-ODU2:3,2038/03/24 10:15,Topology_mesh18_6

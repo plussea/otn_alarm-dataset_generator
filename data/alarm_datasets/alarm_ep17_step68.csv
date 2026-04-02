@@ -1,5 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,SWDL_COMMIT_FAIL,N6,1-subrack-6-K1EL16-3(IN13/IN14)-ODU0:36,2031/02/16 22:15,Topology_mesh13_2
-次要,SWDL_PKGVER_MM,N6,1-subrack-9-K1QN2-3(IN13/IN14)-OTU1:2,2031/02/16 22:15,Topology_mesh13_2
-次要,SWDL_ROLLBACK_FAIL,N6,1-subrack-16-K1EL16-2(IN2/IN3)-ODU3:1-ODU2e:14,2031/02/16 22:15,Topology_mesh13_2
-次要,BIOS_STATUS,N6,2-subrack-1-K1OP2-1(OUT21/OUT22)-ODU3:10,2031/02/16 22:15,Topology_mesh13_2

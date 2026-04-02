@@ -1,5 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-次要,APS_FAIL,N10,0-subrack-12-K1OB2-4(OUT14/OUT15)-OTU3:8-ODU2e:9,2035/09/05 16:15,Topology_ring15_1
-次要,K1_K2_M,N10,0-subrack-6-TNK2SLO1-3(CLIENT3/CLIENT4)-OTU2:14,2035/09/05 16:15,Topology_ring15_1
-次要,FOP_PM,N10,1-subrack-7-K1UNQ2-2(OUT22/OUT23)-ODU0:58-OTU2:11,2035/09/05 16:15,Topology_ring15_1
-次要,APS_INDI,N10,1-subrack-11-K1SL16-1(IN21/IN22)-ODU4:1-ODU1:39,2035/09/05 16:15,Topology_ring15_1

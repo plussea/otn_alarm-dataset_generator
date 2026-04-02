@@ -1,4 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-次要,PTP_ATTR_MISMATCH,N14,2-subrack-14-K1EL4-3(IN13/IN14)-OTU1:18-ODU0:32,2035/10/21 16:15,Topology_mesh14_3
-次要,PTP_SYNC_LOS,N14,2-subrack-13-K1OP2-2(OUT2/OUT3)-OTU3:10,2035/10/21 16:15,Topology_mesh14_3
-次要,TIME_LOCK_FAIL,N14,0-subrack-13-TNG1SL64-1(OUT11/OUT12)-ODU2e:19,2035/10/21 16:15,Topology_mesh14_3

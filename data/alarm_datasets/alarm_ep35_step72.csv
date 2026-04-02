@@ -1,5 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,IN_PWR_LOW,N1,0-subrack-9-K1OB2-3(OUT13/OUT14)-ODU2:1-ODU2:17,2037/04/18 04:15,Topology_mesh17_4
-重要,OMS_LOS_P,N14,1-subrack-6-K1SL64-2(IN2/IN3)-OTU3:8,2037/04/18 04:15,Topology_mesh17_4
-重要,OCH_LOS_P,N7,1-subrack-15-TNK2SLO1-1(IN1/IN2)-OTU4:1,2037/04/18 04:15,Topology_mesh17_4
-重要,OCH_LOS_P,N17,2-subrack-12-K1EL4-4(IN4/IN5)-OTU2:1,2037/04/18 04:15,Topology_mesh17_4

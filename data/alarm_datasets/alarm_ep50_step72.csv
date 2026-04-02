@@ -1,5 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-重要,LSR_WILL_DIE,N11,1-subrack-11-K1SL64-2(OUT22/OUT23)-OTU2:11-ODU4:1,2042/05/07 04:15,Topology_mesh14_4
-次要,LSR_BCM_ALM,N11,1-subrack-10-K1EL16-4(IN14/IN15)-ODU1:34-ODU3:2,2042/05/07 04:15,Topology_mesh14_4
-重要,OCH_LOS_P,N13,2-subrack-13-TNG1SL16-1(IN1/IN2)-OCh:34-OTU1:11,2042/05/07 04:15,Topology_mesh14_4
-重要,OCH_LOS_P,N7,1-subrack-11-K1OP2-2(IN2/IN3)-OCh:7,2042/05/07 04:15,Topology_mesh14_4

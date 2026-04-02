@@ -1,6 +1,0 @@
-﻿告警级别,告警名称,设备,定位信息,最近发生时间,拓扑 id
-紧急,OTS_LOS,N2,0-subrack-1-TNK3SLO1-2(OUT2/OUT3)-OTU1:16,2038/01/09 16:15,Topology_mesh11_4
-紧急,OSC_LOS,N11,2-subrack-3-TNK2SLO1-1(IN21/IN22)-OCh:30,2038/01/09 16:15,Topology_mesh11_4
-重要,OMS_LOS_P,N8,1-subrack-4-K1EL16-1(OUT1/OUT2)-OTU4:2-OTU4:3,2038/01/09 16:15,Topology_mesh11_4
-重要,OCH_LOS_P,N7,0-subrack-12-K1EL16-4(OUT24/OUT25)-OTU1:20,2038/01/09 16:15,Topology_mesh11_4
-重要,OCH_LOS_P,N11,1-subrack-8-TNG3SLO1-3(LINE3/LINE4)-OTU3:10-OTU4:1,2038/01/09 16:15,Topology_mesh11_4
