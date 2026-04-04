@@ -114,7 +114,10 @@ class EnhancedAlarmEvent:
                  severity: AlarmSeverity, cause: str, scenario_id: str = None,
                  service_id: Optional[str] = None, edge: Optional[Tuple[str, str]] = None,
                  is_primary: bool = False, propagation_level: int = 0,
-                 suppressed_by: Optional[EnhancedAlarmType] = None):
+                 suppressed_by: Optional[EnhancedAlarmType] = None,
+                 location_info: Optional[str] = None,
+                 fiber_direction: Optional[str] = None,
+                 span_id: Optional[str] = None):
         self.timestamp = timestamp
         self.node_id = node_id
         self.alarm_type = alarm_type
@@ -126,6 +129,9 @@ class EnhancedAlarmEvent:
         self.is_primary = is_primary  # True for root cause alarms
         self.propagation_level = propagation_level
         self.suppressed_by = suppressed_by
+        self.location_info = location_info
+        self.fiber_direction = fiber_direction
+        self.span_id = span_id
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON export"""
@@ -223,12 +229,13 @@ class EnhancedAlarmEvent:
 class EnhancedAlarmPropagator:
     """Enhanced alarm propagation engine implementing 20 fault scenarios"""
 
-    def __init__(self):
+    def __init__(self, network_graph_wrapper=None):
         """Initialize the enhanced alarm propagator"""
         self.alarm_log: List[EnhancedAlarmEvent] = []
         self.active_scenarios: Dict[str, FaultScenario] = self._init_scenarios()
         self.simulation_start_time = time.time()
         self.suppression_rules = self._init_suppression_rules()
+        self.network_graph_wrapper = network_graph_wrapper
 
     def _init_scenarios(self) -> Dict[str, FaultScenario]:
         """Initialize the 20 fault scenarios from the prompt"""
@@ -459,6 +466,57 @@ class EnhancedAlarmPropagator:
         self.alarm_log.clear()
         self.simulation_start_time = time.time()
 
+    def _enrich_alarm(self, alarm: EnhancedAlarmEvent,
+                      service_manager: ServiceManager):
+        """Enrich alarm with hierarchical location info if not already set."""
+        if alarm.location_info:
+            return
+
+        if not self.network_graph_wrapper:
+            return
+
+        ne = self.network_graph_wrapper.get_node_ne(alarm.node_id)
+        if not ne:
+            return
+
+        sub_ports = ["OUT1/OUT2", "OUT11/OUT12", "IN1/IN2", "LINE1/LINE2"]
+
+        # Link alarms: point to fiber port
+        if alarm.edge and alarm.span_id:
+            span = self.network_graph_wrapper.links.get(alarm.span_id)
+            if span:
+                fiber = span.get_fiber_for_direction(alarm.edge[0], alarm.edge[1])
+                if fiber:
+                    slot = ((hash(alarm.span_id) % 16) + 1)
+                    board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
+                    port = "1"
+                    sub_port = sub_ports[hash(alarm.span_id) % len(sub_ports)]
+                    layer = "OCh"
+                    alarm.location_info = ne.format_location(
+                        0, slot, board, port, sub_port, layer
+                    )
+                    return
+
+        # Node alarms with service context
+        if alarm.service_id:
+            service = service_manager.get_service(alarm.service_id)
+            if service and alarm.node_id in service.path_sequence:
+                loc = service.get_wavelength_location_for_node(alarm.node_id, ne)
+                if loc:
+                    alarm.location_info = loc
+                    return
+                loc = service.get_oduk_location_for_node(alarm.node_id, ne)
+                if loc:
+                    alarm.location_info = loc
+                    return
+
+        # Fallback for generic node alarms
+        slot = ((hash(alarm.node_id) % 16) + 1)
+        board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
+        port = "1"
+        sub_port = sub_ports[hash(alarm.node_id) % len(sub_ports)]
+        alarm.location_info = ne.format_location(0, slot, board, port, sub_port)
+
     def simulate_scenario(self, scenario_id: str, network_graph: nx.Graph,
                          service_manager: ServiceManager,
                          target_node: Optional[str] = None,
@@ -544,6 +602,10 @@ class EnhancedAlarmPropagator:
                 scenario, target_node, target_edge, network_graph, service_manager
             ))
 
+        # Enrich all alarms with location info
+        for alarm in generated_alarms:
+            self._enrich_alarm(alarm, service_manager)
+
         print(f"Total Alarms Generated: {len(generated_alarms)}")
         print("=== SCENARIO SIMULATION COMPLETED ===\n")
 
@@ -561,8 +623,19 @@ class EnhancedAlarmPropagator:
         # Generate primary alarms on the affected nodes
         primary_nodes = [failed_edge[0], failed_edge[1]]
 
+        # Determine span and fiber direction for link alarms
+        span = None
+        if self.network_graph_wrapper:
+            span = self.network_graph_wrapper.get_span_for_edge(failed_edge)
+
         for i, alarm_type in enumerate(scenario.primary_alarms):
             node_id = primary_nodes[i % len(primary_nodes)]
+
+            direction = None
+            if span:
+                other_node = failed_edge[1] if node_id == failed_edge[0] else failed_edge[0]
+                fiber = span.get_fiber_for_direction(node_id, other_node)
+                direction = fiber.direction if fiber else None
 
             alarm = EnhancedAlarmEvent(
                 timestamp=time.time() + i * 0.1,  # Stagger timestamps
@@ -572,7 +645,9 @@ class EnhancedAlarmPropagator:
                 cause=f"{scenario.root_cause} on link {failed_edge[0]}-{failed_edge[1]}",
                 scenario_id=scenario.scenario_id,
                 edge=failed_edge,
-                is_primary=True
+                is_primary=True,
+                fiber_direction=direction,
+                span_id=span.span_id if span else None
             )
             generated_alarms.append(alarm)
             print(f"Primary Alarm: {node_id} -> {alarm_type.value}")

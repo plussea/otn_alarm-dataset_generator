@@ -45,14 +45,13 @@ class AlarmExporter:
         filename = f"alarm_ep{episode_idx}_step{step_idx}.csv"
         filepath = os.path.join(self.config.alarm_dataset_dir, filename)
 
-        # Field names (fixed 6 columns as specified)
+        # Field names (fixed 5 columns as specified)
         fieldnames = [
             "告警级别",
             "告警名称",
             "设备",
             "定位信息",
-            "最近发生时间",
-            "拓扑 id"
+            "最近发生时间"
         ]
 
         # Write to CSV
@@ -66,8 +65,7 @@ class AlarmExporter:
                     "告警名称": record.alarm_name,
                     "设备": record.device,
                     "定位信息": record.location_info,
-                    "最近发生时间": record.occur_time,
-                    "拓扑 id": record.topology_id
+                    "最近发生时间": record.occur_time
                 })
 
         print(f"Exported alarm data to: {filepath} ({len(records)} records)")
@@ -183,8 +181,7 @@ class AlarmExporter:
             "告警名称",
             "设备",
             "定位信息",
-            "最近发生时间",
-            "拓扑 id"
+            "最近发生时间"
         ]
 
         with open(filepath, "w", newline="", encoding="utf-8-sig") as csvfile:
@@ -201,8 +198,7 @@ class AlarmExporter:
                             "告警名称": record.alarm_name,
                             "设备": record.device,
                             "定位信息": record.location_info,
-                            "最近发生时间": record.occur_time,
-                            "拓扑 id": record.topology_id
+                            "最近发生时间": record.occur_time
                         })
 
         total_records = sum(len(step) for episode in all_records for step in episode)

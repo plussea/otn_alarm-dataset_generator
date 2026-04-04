@@ -45,9 +45,9 @@ class OTNSimulationEngine:
 
     def __init__(self):
         """Initialize the simulation engine"""
-        self.propagator = EnhancedAlarmPropagator()
         self.service_manager = ServiceManager()
         self.network_graph = NetworkGraph()
+        self.propagator = EnhancedAlarmPropagator(network_graph_wrapper=self.network_graph)
         self.current_network: Optional[nx.Graph] = None
 
     def initialize_network(self, topology_type: str, node_count: int,

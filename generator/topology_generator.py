@@ -105,12 +105,25 @@ class TopologyGenerator:
 
         # Get edge list (sorted for consistency)
         edges = []
+        spans = []
         for u, v in graph.edges():
             # Store edges as sorted tuples for consistency
             if u < v:
                 edges.append([u, v])
             else:
                 edges.append([v, u])
+            link_id = graph[u][v].get("link_id")
+            span = self.network_graph.links.get(link_id)
+            if span:
+                spans.append({
+                    "span_id": span.span_id,
+                    "node1": span.node1,
+                    "node2": span.node2,
+                    "distance": span.distance,
+                    "tx_core": span.tx_fiber.core_id,
+                    "rx_core": span.rx_fiber.core_id,
+                    "fiber_type": span.fiber_type
+                })
         edges.sort()
 
         return {
@@ -118,7 +131,8 @@ class TopologyGenerator:
             "type": topology_type,
             "node_num": node_num,
             "nodes": nodes,
-            "edges": edges
+            "edges": edges,
+            "spans": spans
         }
 
     def save_topology_json(self, topology_info: Dict[str, Any]) -> str:

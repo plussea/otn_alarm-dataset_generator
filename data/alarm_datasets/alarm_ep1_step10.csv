@@ -1,0 +1,6 @@
+﻿告警级别,告警名称,设备,定位信息,最近发生时间
+次要,SYNC_C_LOS,N1,0-subrack-3-K1SL64-1(IN1/IN2),2025/03/17 16:15
+次要,LTI,N1,0-subrack-3-K1SL64-1(IN1/IN2),2025/03/17 16:15
+次要,R_SLIP,N1,0-subrack-3-K1SL64-1(IN1/IN2),2025/03/17 16:15
+次要,R_OOF,N1,0-subrack-3-K1SL64-1(IN1/IN2),2025/03/17 16:15
+次要,OTUk_LOF,N1,0-subrack-3-K1SL64-1(IN1/IN2),2025/03/17 16:15

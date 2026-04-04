@@ -5,17 +5,19 @@ Manages Business Path (Service) creation and lifecycle
 
 import networkx as nx
 import random
-import uuid
 from typing import List, Tuple, Optional, Dict, Any
 import sys
 import os
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+
 class ServicePath:
     """Represents a Business Path in the OTN network"""
 
-    def __init__(self, service_id: str, path_sequence: List[str], source: str, target: str):
+    def __init__(self, service_id: str, path_sequence: List[str], source: str, target: str,
+                 assigned_wavelength: Optional[str] = None,
+                 odu4_container_index: Optional[int] = None):
         """
         Initialize a ServicePath
 
@@ -24,6 +26,8 @@ class ServicePath:
             path_sequence: Ordered list of nodes representing the path
             source: Source node ID
             target: Target node ID
+            assigned_wavelength: Assigned DWDM channel (e.g., "Ch5")
+            odu4_container_index: Assigned ODU4 container index (e.g., 1)
         """
         self.service_id = service_id
         self.path_sequence = path_sequence
@@ -31,6 +35,8 @@ class ServicePath:
         self.target = target
         self.status = "ACTIVE"  # ACTIVE, FAILED, DEGRADED
         self.creation_time = None
+        self.assigned_wavelength = assigned_wavelength
+        self.odu4_container_index = odu4_container_index
 
     def get_edges(self) -> List[Tuple[str, str]]:
         """
@@ -111,6 +117,43 @@ class ServicePath:
 
         return None
 
+    def get_wavelength_location_for_node(self, node_id: str, ne) -> Optional[str]:
+        """
+        Return location string for this service's wavelength at a given node.
+        Format: 0-subrack-slot-board-1(OUT11/OUT12)-Ch5
+        """
+        if not self.assigned_wavelength:
+            return None
+        # Deterministic slot based on service hash for consistency
+        slot = ((hash(self.service_id) % 16) + 1)
+        board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
+        port = "1"
+        sub_ports = ["OUT1/OUT2", "OUT11/OUT12", "IN1/IN2", "LINE1/LINE2"]
+        sub_port = sub_ports[(hash(self.service_id) // 2) % len(sub_ports)]
+        layer = self.assigned_wavelength  # e.g. "Ch5"
+        return ne.format_location(
+            shelf=0, slot=slot, board=board, port=port,
+            sub_port=sub_port, layer=layer
+        )
+
+    def get_oduk_location_for_node(self, node_id: str, ne) -> Optional[str]:
+        """
+        Return ODUk container location.
+        Format: 0-subrack-slot-board-1(OUT11/OUT12)-ODU4:1
+        """
+        if self.odu4_container_index is None:
+            return None
+        slot = ((hash(self.service_id) % 16) + 1)
+        board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
+        port = "1"
+        sub_ports = ["OUT1/OUT2", "OUT11/OUT12", "IN1/IN2", "LINE1/LINE2"]
+        sub_port = sub_ports[(hash(self.service_id) // 3) % len(sub_ports)]
+        layer = f"ODU4:{self.odu4_container_index}"
+        return ne.format_location(
+            shelf=0, slot=slot, board=board, port=port,
+            sub_port=sub_port, layer=layer
+        )
+
     def __str__(self) -> str:
         return f"Service {self.service_id}: {' -> '.join(self.path_sequence)}"
 
@@ -122,6 +165,8 @@ class ServiceManager:
         """Initialize ServiceManager"""
         self.services: Dict[str, ServicePath] = {}
         self.next_service_id = 1
+        self.wavelength_usage: Dict[Tuple[str, str, str], str] = {}
+        self.odu4_usage: Dict[Tuple[str, str, int], int] = {}
 
     def create_random_service(self, graph: nx.Graph, long_path: bool = True) -> Optional[ServicePath]:
         """
@@ -145,6 +190,39 @@ class ServiceManager:
         else:
             return self._create_short_service_path(graph, nodes)
 
+    def _assign_wavelength(self, path_sequence: List[str]) -> Optional[str]:
+        """First-Fit wavelength assignment."""
+        edges = [(path_sequence[i], path_sequence[i + 1])
+                 for i in range(len(path_sequence) - 1)]
+        for ch in range(1, 41):
+            wavelength = f"Ch{ch}"
+            available = all(
+                self.wavelength_usage.get((u, v, wavelength)) is None
+                and self.wavelength_usage.get((v, u, wavelength)) is None
+                for u, v in edges
+            )
+            if available:
+                for u, v in edges:
+                    self.wavelength_usage[(u, v, wavelength)] = wavelength
+                return wavelength
+        return None
+
+    def _assign_odu4_container(self, path_sequence: List[str]) -> Optional[int]:
+        """First-Fit ODU4 container assignment."""
+        edges = [(path_sequence[i], path_sequence[i + 1])
+                 for i in range(len(path_sequence) - 1)]
+        for idx in range(1, 5):
+            available = all(
+                self.odu4_usage.get((u, v, idx)) is None
+                and self.odu4_usage.get((v, u, idx)) is None
+                for u, v in edges
+            )
+            if available:
+                for u, v in edges:
+                    self.odu4_usage[(u, v, idx)] = idx
+                return idx
+        return None
+
     def _create_short_service_path(self, graph: nx.Graph, nodes: List[str]) -> Optional[ServicePath]:
         """Create a short service path (original behavior)"""
         # Randomly select source and target nodes
@@ -158,8 +236,15 @@ class ServiceManager:
             service_id = f"SVC_{self.next_service_id:04d}"
             self.next_service_id += 1
 
+            assigned_wavelength = self._assign_wavelength(path_sequence)
+            odu4_container = self._assign_odu4_container(path_sequence)
+
             # Create ServicePath object
-            service = ServicePath(service_id, path_sequence, source, target)
+            service = ServicePath(
+                service_id, path_sequence, source, target,
+                assigned_wavelength=assigned_wavelength,
+                odu4_container_index=odu4_container
+            )
 
             # Store the service
             self.services[service_id] = service
@@ -206,8 +291,15 @@ class ServiceManager:
             service_id = f"SVC_{self.next_service_id:04d}"
             self.next_service_id += 1
 
+            assigned_wavelength = self._assign_wavelength(path_sequence)
+            odu4_container = self._assign_odu4_container(path_sequence)
+
             # Create ServicePath object
-            service = ServicePath(service_id, path_sequence, source, target)
+            service = ServicePath(
+                service_id, path_sequence, source, target,
+                assigned_wavelength=assigned_wavelength,
+                odu4_container_index=odu4_container
+            )
 
             # Store the service
             self.services[service_id] = service
@@ -354,6 +446,8 @@ class ServiceManager:
         """Clear all services"""
         self.services.clear()
         self.next_service_id = 1
+        self.wavelength_usage.clear()
+        self.odu4_usage.clear()
 
     def get_service_statistics(self) -> Dict[str, Any]:
         """

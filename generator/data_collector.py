@@ -90,11 +90,23 @@ class DataCollector:
             "提示"
         )
 
-        # Generate location information based on node and alarm type
-        location_info = self.location_generator.generate_location(
-            event.node_id,
-            event.alarm_type.value
-        )
+        # Use event.location_info if enriched; otherwise fallback to LocationGenerator
+        if event.location_info:
+            location_info = event.location_info
+            if "subrack" not in location_info:
+                location_info = self.location_generator.generate_location(
+                    event.node_id,
+                    event.alarm_type.value
+                )
+                if "subrack" not in location_info:
+                    location_info = f"0-subrack-1-{location_info}"
+        else:
+            location_info = self.location_generator.generate_location(
+                event.node_id,
+                event.alarm_type.value
+            )
+            if "subrack" not in location_info:
+                location_info = f"0-subrack-1-{location_info}"
 
         return AlarmRecord(
             alarm_level=alarm_level,

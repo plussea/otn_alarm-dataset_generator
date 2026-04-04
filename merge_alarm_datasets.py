@@ -33,14 +33,13 @@ def merge_alarm_datasets():
 
     print(f"Found {len(csv_files)} alarm CSV files")
 
-    # Field names (fixed 6 columns as specified)
+    # Field names (fixed 5 columns as specified)
     fieldnames = [
         "告警级别",
         "告警名称",
         "设备",
         "定位信息",
-        "最近发生时间",
-        "拓扑 id"
+        "最近发生时间"
     ]
 
     total_records = 0

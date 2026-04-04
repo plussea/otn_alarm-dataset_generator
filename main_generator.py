@@ -268,7 +268,7 @@ def main():
         print("Merging all datasets...")
         success = merge_alarm_datasets()
         if success:
-            print("✓ Merged dataset created: data/sim_alarm_datasets.csv")
+            print("Merged dataset created: data/sim_alarm_datasets.csv")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ BOARD_TYPES = [
 ]
 
 # Port types
-PORT_TYPES = ["IN", "OUT", "IN1", "OUT1", "IN2", "OUT2", "LINE", "CLIENT"]
+PORT_TYPES = ["IN", "OUT", "IN1", "OUT1", "IN2", "OUT2", "LINE", "CLIENT", "OUT11/OUT12"]
 
 # OTN layer types with channel number ranges
 LAYER_TYPES = [
@@ -71,8 +71,8 @@ class LocationGenerator:
         # Extract node number from NE1, NE2, etc.
         node_num = self._extract_node_num(node_id)
 
-        # Subrack: usually 0 or 1 for small devices, more for larger devices
-        subrack_num = random.randint(0, min(2, node_num // 3))
+        # Subrack: 1-16 range to match real OTN equipment
+        subrack_num = random.randint(1, 16)
 
         # Slot number: typically 1-16 or 1-20 depending on shelf
         slot_num = random.randint(1, 16)
