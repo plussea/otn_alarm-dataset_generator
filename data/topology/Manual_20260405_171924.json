@@ -1,0 +1,420 @@
+{
+  "topology_id": "Manual_20260405_171924",
+  "type": "MESH",
+  "node_num": 4,
+  "nodes": [
+    "NE1",
+    "NE2",
+    "NE3",
+    "NE4"
+  ],
+  "edges": [
+    [
+      "NE1",
+      "NE2"
+    ],
+    [
+      "NE1",
+      "NE3"
+    ],
+    [
+      "NE2",
+      "NE4"
+    ],
+    [
+      "NE3",
+      "NE4"
+    ]
+  ],
+  "spans": [
+    {
+      "span_id": "L001",
+      "node1": "NE1",
+      "node2": "NE2",
+      "distance": 2.64,
+      "capacity": 2,
+      "fiber_type": "G.652.D",
+      "cable_type": "GYTA53-24B1.3",
+      "tx_core": 1,
+      "rx_core": 13,
+      "attenuation": 0.22,
+      "dispersion": 17.0,
+      "preassigned_channels": [
+        "Ch1"
+      ]
+    },
+    {
+      "span_id": "L002",
+      "node1": "NE2",
+      "node2": "NE4",
+      "distance": 1.11,
+      "capacity": 2,
+      "fiber_type": "G.652.D",
+      "cable_type": "GYTA53-24B1.3",
+      "tx_core": 1,
+      "rx_core": 13,
+      "attenuation": 0.22,
+      "dispersion": 17.0,
+      "preassigned_channels": [
+        "Ch4"
+      ]
+    },
+    {
+      "span_id": "L003",
+      "node1": "NE3",
+      "node2": "NE4",
+      "distance": 2.22,
+      "capacity": 2,
+      "fiber_type": "G.652.D",
+      "cable_type": "GYTA53-24B1.3",
+      "tx_core": 1,
+      "rx_core": 13,
+      "attenuation": 0.22,
+      "dispersion": 17.0,
+      "preassigned_channels": [
+        "Ch4"
+      ]
+    },
+    {
+      "span_id": "L004",
+      "node1": "NE1",
+      "node2": "NE3",
+      "distance": 4.25,
+      "capacity": 2,
+      "fiber_type": "G.652.D",
+      "cable_type": "GYTA53-24B1.3",
+      "tx_core": 1,
+      "rx_core": 13,
+      "attenuation": 0.22,
+      "dispersion": 17.0,
+      "preassigned_channels": [
+        "Ch5"
+      ]
+    }
+  ],
+  "manual_config": {
+    "node_details": [
+      {
+        "id": "NE1",
+        "type": "OADM",
+        "location": [
+          37.77,
+          -122.41
+        ],
+        "capacity": 40,
+        "shelves": [
+          {
+            "shelf_id": 0,
+            "slots": {
+              "1": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "2": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "3": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "4": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "5": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "6": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "7": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "8": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "9": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "10": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "11": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "12": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "13": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "14": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "15": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "16": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "NE2",
+        "type": "OADM",
+        "location": [
+          37.77,
+          -122.37999999999998
+        ],
+        "capacity": 40,
+        "shelves": [
+          {
+            "shelf_id": 0,
+            "slots": {
+              "1": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "2": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "3": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "4": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "5": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "6": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "7": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "8": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "9": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "10": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "11": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "12": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "13": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "14": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "15": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "16": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "NE3",
+        "type": "OADM",
+        "location": [
+          37.74000000000001,
+          -122.37999999999998
+        ],
+        "capacity": 40,
+        "shelves": [
+          {
+            "shelf_id": 0,
+            "slots": {
+              "1": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "2": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "3": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "4": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "5": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "6": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "7": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "8": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "9": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "10": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "11": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "12": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "13": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "14": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "15": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "16": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "NE4",
+        "type": "OADM",
+        "location": [
+          37.760000000000005,
+          -122.37999999999998
+        ],
+        "capacity": 40,
+        "shelves": [
+          {
+            "shelf_id": 0,
+            "slots": {
+              "1": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "2": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "3": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "4": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "5": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "6": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "7": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "8": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "9": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "10": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "11": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "12": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "13": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "14": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "15": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              },
+              "16": {
+                "board_type": "TNK3SLO1",
+                "ports": []
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "services": []
+  }
+}

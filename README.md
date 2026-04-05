@@ -2,7 +2,9 @@
 
 ## 项目简介
 
-OTN（Optical Transport Network）光传送网高级故障仿真系统是一个基于 Python 的网络故障分析工具，实现了20种预定义的故障场景模拟，支持告警生成、传播分析与可视化。系统采用图论与 OTN 分层架构，对物理层及电气/协议层故障进行真实建模，并支持批量告警样本生成与交互式 Web 仿真两种使用方式。
+OTN（Optical Transport Network）光传送网高级故障仿真系统是一个基于 Python 的网络故障分析工具，实现了 20 种预定义故障场景模拟，支持告警生成、传播分析与可视化。系统采用图论与 OTN 分层架构，对物理层及电气/协议层故障进行真实建模，并支持批量告警样本生成与交互式 Web 仿真两种使用方式。
+
+**最新特性**：系统已重构支持**双纤双向波分链路**（`GYTA53-24B1.3` 光缆 + `G.652.D` 纤芯）和**6 级设备层次结构**（Rack → Subrack → Slot → Board → Port → Layer/Channel），输出 CSV 严格遵循 5 列标准格式。
 
 ## 功能特点
 
@@ -11,9 +13,31 @@ OTN（Optical Transport Network）光传送网高级故障仿真系统是一个�
 - 节点数：5–20 个可配置，使用美国大陆经纬度范围模拟真实地理分布
 - 基于 Haversine 公式计算链路距离（地球半径 6371 km）
 - 节点类型：OADM、OXC、ROADM、HUB
-- 链路属性：距离、光纤类型（G.652 / G.655 / G.657）、容量
+- **双纤双向波分链路建模**：
+  - 每条链路使用 `OpticalSpan` 封装，包含独立的 `tx_fiber`（TX）与 `rx_fiber`（RX）
+  - 光缆型号：`GYTA53-24B1.3`，纤芯类型：`G.652.D`
+  - 支持 40 波 DWDM 通道（Ch1–Ch40），波长范围 1528.77 nm ~ 1560.61 nm
+  - TX/RX 使用不同纤芯 ID（1–12 / 13–24），模拟真实光纤对
 
-### 2. 交互式 Web 仿真界面（Streamlit）
+### 2. 6 级设备层次结构
+每个网元内部具备完整的设备树结构：
+- **Rack（机柜）**：固定为 `0`
+- **Subrack/Shelf（子架）**：1–16 号槽位
+- **Slot（槽位）**：标准 16 槽位机框
+- **Board（板卡）**：16 种真实 OTN 板卡类型
+  - `K1UNQ2`、`K1QN2`、`K1SL16`、`K1SL64`、`K1EL4`、`K1EL16`
+  - `TNG1SL16`、`TNG1SL64`、`TNG2SLO1`、`TNG3SLO1`、`TNK2SLO1`、`TNK3SLO1`
+  - `K1OB1`、`K1OB2`、`K1OP1`、`K1OP2`
+- **Port（端口）**：支持子端口对，如 `1(OUT11/OUT12)`
+- **Layer/Channel（层/通道）**：`OCh:5`、`ODU2e:14`、`ODU4:3` 等
+
+定位信息标准格式示例：
+```
+0-subrack-8-TNK3SLO1-1(OUT11/OUT12)-ODU2e:14
+```
+含义：机柜 0 → 子架 8 → TNK3SLO1 板卡 → 端口 1（子端口 OUT11/OUT12）→ ODU2e 层时隙 14。
+
+### 3. 交互式 Web 仿真界面（Streamlit）
 - 主入口：[otn_advanced_sim.py](otn_advanced_sim.py)
 - 在线配置拓扑参数、节点数量、连接性因子
 - 可视化网络拓扑（PyVis 动态有向图）
@@ -22,13 +46,13 @@ OTN（Optical Transport Network）光传送网高级故障仿真系统是一个�
 - 支持 CSV / JSON 数据导出（含中文字符 UTF-8 编码）
 - 一键批量执行全部 20 种故障场景
 
-### 3. 物理层仿真
+### 4. 物理层仿真
 - **OSNR（光信噪比）计算**
 - **链路预算分析**：光纤衰减、放大器增益、色散（CD）与 PMD
 - **功率水平检查**与链路质量评分（0–100）
 - 支持多种光纤类型参数建模
 
-### 4. 故障场景仿真
+### 5. 故障场景仿真
 - **20 种预定义故障场景（S01–S20）**
   - **物理层故障（S01–S10）**：光纤切断、光功率过低、放大器故障、激光器问题等
   - **电气/协议层故障（S11–S20）**：数据库错误、时钟同步失败、软件升级失败、DCN/APS/PTP 故障等
@@ -38,11 +62,17 @@ OTN（Optical Transport Network）光传送网高级故障仿真系统是一个�
 - **告警抑制规则**：高优先级告警抑制低优先级告警（如 OTS_LOS 抑制 OMS_LOS_P）
 - **OTN 分层结构**：Physical → OTS → OMS → OTU → ODU → OCH
 
-### 5. 批量告警样本生成（Episode + Step）
+### 6. 业务路径管理
+- 支持长路径服务（覆盖 60%–90% 网络节点）与短路径服务
+- **波长分配（RWA）**：为业务自动分配 DWDM 通道（Ch1–Ch40）
+- **ODUk 时隙映射**：为业务分配 ODU4 时隙（1–4）
+- 实时追踪业务状态：ACTIVE、FAILED、DEGRADED
+
+### 7. 批量告警样本生成（Episode + Step）
 - 主入口：[main_generator.py](main_generator.py)
 - 每个 Episode 包含唯一拓扑，多个 Step 复用同一拓扑
 - 自动化流程：业务配置 → 故障注入 → 告警收集 → CSV 导出
-- 输出格式：6 列固定字段（告警级别、告警名称、设备、定位信息、发生时间、拓扑 ID）
+- **输出格式：严格 5 列固定字段**（告警级别、告警名称、设备、定位信息、最近发生时间）
 - 支持数据集合并为单一文件 `data/sim_alarm_datasets.csv`
 
 ## 文件结构
@@ -50,7 +80,7 @@ OTN（Optical Transport Network）光传送网高级故障仿真系统是一个�
 ```
 otn_alarm_dataset_generator/
 ├── otn_advanced_sim.py          # 主入口：Streamlit 交互式 Web 界面
-├── main_generator.py            # 主入口：批量告警样本生成器
+├── main_generator.py            # 主入口：批量告警样本生成器（Episode + Step）
 ├── merge_alarm_datasets.py      # 数据集合并脚本
 ├── fix_sankey_color.py          # Sankey 图颜色修复工具
 ├── GENERATOR_README.md          # 生成器使用说明（详细版）
@@ -58,8 +88,8 @@ otn_alarm_dataset_generator/
 ├── README.md                    # 本文件
 ├── core/                        # 核心仿真模块
 │   ├── __init__.py
-│   ├── network_graph.py         # 网络拓扑创建与管理（NetworkX）
-│   ├── service_manager.py       # 业务路径管理（长路径/短路径服务）
+│   ├── network_graph.py         # 网络拓扑与双纤双向链路建模（NetworkX）
+│   ├── service_manager.py       # 业务路径管理、波长与时隙分配
 │   ├── enhanced_propagator.py   # 20 种故障场景与告警传播规则
 │   ├── simulation_engine.py     # 仿真引擎主 orchestrator
 │   ├── physics.py               # 光学物理层计算（OSNR、链路预算等）
@@ -73,7 +103,7 @@ otn_alarm_dataset_generator/
 │   ├── __init__.py
 │   ├── topology_generator.py    # 拓扑生成
 │   ├── time_generator.py        # 时间序列生成
-│   ├── location_generator.py    # 定位信息生成
+│   ├── location_generator.py    # 定位信息生成（6 级设备层次）
 │   ├── scenario_sampler.py      # 故障场景与位置采样
 │   ├── data_collector.py        # 告警数据收集与转换
 │   └── alarm_exporter.py        # CSV 导出与统计摘要
@@ -147,8 +177,8 @@ python merge_alarm_datasets.py
   "topology_id": "Topology_mesh10_1",
   "type": "MESH",
   "node_num": 10,
-  "nodes": ["N1", "N2", ..., "N10"],
-  "edges": [["N1", "N2"], ["N2", "N3"], ...]
+  "nodes": ["N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9", "N10"],
+  "edges": [["N1", "N2"], ["N2", "N3"], ["N3", "N4"], ["N4", "N5"]]
 }
 ```
 
@@ -158,19 +188,19 @@ python merge_alarm_datasets.py
 
 格式：`alarm_ep<episode>_step<step>.csv`
 
-字段说明：
+字段说明（**严格 5 列**）：
 - **告警级别**：紧急 / 重要 / 次要 / 提示
 - **告警名称**：OTS_LOS、OCh_LOS_P 等（80+ 种类型）
-- **设备**：N1、N2、N3 等节点 ID
-- **定位信息**：子架-槽位-板卡-端口-层/通道（模拟真实 OTN 设备格式）
-- **最近发生时间**：YYYY/MM/DD HH:MM
-- **拓扑 id**：关联对应的拓扑文件
+- **设备**：网元 ID（如 `N1`、`NE1`）
+- **定位信息**：从子架开始的完整设备路径，含 `subrack` 关键字
+  - 示例：`0-subrack-8-TNK3SLO1-1(OUT11/OUT12)-ODU2e:14`
+- **最近发生时间**：`YYYY/MM/DD HH:MM`
 
 ### 合并后的数据集
 
 位置：`data/sim_alarm_datasets.csv`
 
-包含所有 Episode × Step 的完整数据。
+包含所有 Episode × Step 的完整数据，同样为 5 列格式。
 
 ## 配置说明
 
@@ -179,7 +209,7 @@ python merge_alarm_datasets.py
 ```python
 # 生成参数
 episode_count = 50          # Episode 数量（完整模式）
-steps_per_episode = 100    # 每个 Episode 的 Step 数量
+steps_per_episode = 100     # 每个 Episode 的 Step 数量
 
 # 拓扑参数
 mesh_probability = 0.9      # Mesh 拓扑占比
@@ -187,7 +217,7 @@ node_count_range = (10, 20) # 节点数范围
 mesh_connectivity = 0.4     # Mesh 连接性因子（0.1–0.8）
 
 # 业务参数
-service_coverage_range = (0.7, 0.8) # 长路径服务覆盖节点比例
+service_coverage_range = (0.6, 0.9) # 长路径服务覆盖节点比例
 service_count = 8           # 业务数量
 
 # 时间参数
@@ -197,14 +227,15 @@ step_intervals = [6, 12, 72]      # Step 间隔（小时）
 
 ## 核心模块关系
 
-1. **`NetworkGraph`** → 拓扑创建与路径查找
-2. **`ServiceManager` / `ServicePath`** → 业务路径创建（长路径/短路径）
-3. **`OpticalPhysics`** → 物理层信号质量计算
-4. **`EnhancedAlarmPropagator`** → 故障场景定义与告警传播规则
-5. **`OTNSimulationEngine`** → 仿真引擎（协调各模块执行）
-6. **`OTNSimulationFrontend`** → Streamlit 前端渲染
-7. **`NetworkVisualizer`** → PyVis 网络可视化
-8. **`AlarmSampleGenerator`** → `main_generator.py` 中的批量生成 orchestrator
+1. **`NetworkGraph`** / **`OpticalSpan`** / **`OpticalFiber`** → 拓扑创建、双纤双向链路建模与路径查找
+2. **`NetworkElement`** / **`DevicePort`** → 6 级设备层次结构管理与定位信息格式化
+3. **`ServiceManager`** / **`ServicePath`** → 业务路径创建、波长分配（RWA）与 ODUk 时隙分配
+4. **`OpticalPhysics`** → 物理层信号质量计算
+5. **`EnhancedAlarmPropagator`** → 故障场景定义与告警传播规则
+6. **`OTNSimulationEngine`** → 仿真引擎（协调各模块执行）
+7. **`OTNSimulationFrontend`** → Streamlit 前端渲染
+8. **`NetworkVisualizer`** → PyVis 网络可视化
+9. **`AlarmSampleGenerator`** → `main_generator.py` 中的批量生成 orchestrator
 
 ## 扩展开发
 
@@ -216,9 +247,13 @@ step_intervals = [6, 12, 72]      # Step 间隔（小时）
 
 修改 `core/network_graph.py` 中的 `create_*_topology()` 方法，并在 `otn_advanced_sim.py` 的 UI 中暴露新拓扑选项。
 
+### 修改板卡类型
+
+编辑 `core/network_graph.py` 顶部的 `BOARD_TYPES` 列表。
+
 ### 修改告警字段
 
-修改 `generator/data_collector.py` 中的字段映射关系，以调整批量生成的 CSV 列。
+修改 `generator/alarm_exporter.py` 中的 `fieldnames`，以调整导出的 CSV 列。当前严格限定为 5 列。
 
 ### 扩展物理层计算
 
@@ -240,17 +275,16 @@ $ streamlit run otn_advanced_sim.py
 ```bash
 $ python main_generator.py --demo
 Generating demo dataset...
-Configuration: 2 Episodes × 10 Steps
+Configuration: 2 Episodes x 10 Steps
 ==================================================
 
 Episode 1/2:
 ------------------------------
 Topology saved: data/topology/Topology_mesh10_1.json
   Topology: Topology_mesh10_1 (10 nodes)
-Network initialized: MESH with 10 nodes
 Created 8 long-path services
   Step 1/10
-    Scenario: S20, Target: N7 → ['N3', 'N7']
+    Scenario: S20, Target: N7 -> ['N3', 'N7']
 Exported alarm data to: data/alarm_datasets/alarm_ep1_step1.csv (8 records)
 ...
 ```
@@ -281,7 +315,7 @@ Total records written: 166
 安装建议：
 
 ```bash
-pip install streamlit plotly pyvis networkx pandas numpy
+pip install -r requirements.txt
 ```
 
 ## 版权声明

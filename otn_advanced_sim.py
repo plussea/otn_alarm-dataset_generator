@@ -15,6 +15,18 @@ from enum import Enum
 import json
 from datetime import datetime
 import random
+import math
+
+# Manual config mode imports
+from ui.rack_visualizer import render_node_rack_selector, get_default_rack
+from ui.cable_config_dialog import render_cable_config, render_span_visualization
+from ui.lambda_assignment import render_lambda_assignment
+from ui.topology_io import export_manual_topology, save_topology_to_file
+from core.network_graph import NetworkGraph, Node as RealNode, NetworkElement, OpticalSpan, OpticalFiber, BOARD_TYPES
+from core.simulation_engine import OTNSimulationEngine as RealOTNSimulationEngine, SimulationRequest
+from core.service_manager import ServicePath as RealServicePath
+from generator.data_collector import DataCollector
+from generator.alarm_exporter import AlarmExporter
 
 # Configure Streamlit page
 st.set_page_config(
@@ -913,8 +925,8 @@ class OTNSimulationEngine:
         for service in self.services.values():
             service.state = "UP"
 
-# Streamlit UI
-def main():
+# Streamlit UI - Auto Mode (Legacy, fully preserved)
+def run_auto_mode():
     st.title("🔬 OTN Advanced Fault Simulation System")
     st.markdown("*Advanced Propagation Algorithm based on Graph Theory and OTN Layer Hierarchy*")
 
@@ -1342,6 +1354,400 @@ def main():
 
         scenario_df = pd.DataFrame(scenario_info)
         st.dataframe(scenario_df, use_container_width=True)
+
+# ---------------------------------------------------------------------------
+# Manual Configuration Mode (New)
+# ---------------------------------------------------------------------------
+
+def _init_manual_state():
+    """Initialize session state for manual configuration mode."""
+    if "manual_state" not in st.session_state:
+        st.session_state.manual_state = {
+            "nodes": {},
+            "spans": [],
+            "services": [],
+            "wavelength_usage": {},
+            "odu4_usage": {},
+            "real_engine": None,
+            "network_graph": None,
+            "topology_ready": False,
+            "alarms": [],
+            "alarm_records": [],
+        }
+
+
+def build_manual_topology(manual_state: dict) -> tuple:
+    """
+    Build real NetworkGraph and OTNSimulationEngine from manual configuration.
+    Returns (network_graph, engine).
+    """
+    ng = NetworkGraph()
+    ng.graph = nx.Graph()
+    ng.nodes = {}
+    ng.links = {}
+
+    # Build nodes with NetworkElements
+    for node_id, info in manual_state["nodes"].items():
+        lat = info.get("lat", 0.0)
+        lon = info.get("lon", 0.0)
+        node_type = info.get("node_type", "OADM")
+        capacity = info.get("capacity", 40)
+
+        real_node = RealNode(node_id=node_id, node_type=node_type,
+                             location=(lat, lon), capacity=capacity)
+        real_node.network_element = NetworkElement(ne_id=node_id)
+
+        rack_config = info.get("rack_config", get_default_rack())
+        slots = list(rack_config.keys())
+        real_node.network_element.add_shelf(0, slots, BOARD_TYPES)
+
+        # Overwrite slot contents to match manual config exactly
+        for slot_num, slot_data in rack_config.items():
+            real_node.network_element.shelves[0]["slots"][slot_num] = {
+                "board_type": slot_data.get("board_type", "TNK3SLO1"),
+                "ports": []
+            }
+            for port_cfg in slot_data.get("ports", []):
+                real_node.network_element.shelves[0]["slots"][slot_num]["ports"].append(
+                    {"port_id": port_cfg.get("port_id", "1"),
+                     "port_type": port_cfg.get("port_type", "OUT"),
+                     "sub_port": port_cfg.get("sub_port"),
+                     "layer": port_cfg.get("layer")}
+                )
+
+        ng.nodes[node_id] = real_node
+        ng.graph.add_node(node_id, node_type=node_type,
+                          latitude=lat, longitude=lon, capacity=capacity)
+
+    # Build spans (OpticalSpan)
+    for s in manual_state["spans"]:
+        span = OpticalSpan(
+            span_id=s["span_id"],
+            node1=s["node1"],
+            node2=s["node2"],
+            distance=s["distance"],
+            capacity=s.get("capacity", 2),
+            fiber_type=s.get("fiber_type", "G.652.D"),
+            tx_fiber=OpticalFiber(
+                direction="TX",
+                cable_type="GYTA53-24B1.3",
+                fiber_type="G.652.D",
+                core_id=s["tx_core"],
+                length=s["distance"],
+                attenuation=s.get("attenuation", 0.22),
+                dispersion=s.get("dispersion", 17.0)
+            ),
+            rx_fiber=OpticalFiber(
+                direction="RX",
+                cable_type="GYTA53-24B1.3",
+                fiber_type="G.652.D",
+                core_id=s["rx_core"],
+                length=s["distance"],
+                attenuation=s.get("attenuation", 0.22),
+                dispersion=s.get("dispersion", 17.0)
+            )
+        )
+        ng.links[s["span_id"]] = span
+        ng.graph.add_edge(s["node1"], s["node2"],
+                         link_id=s["span_id"],
+                         distance=s["distance"],
+                         fiber_type=s.get("fiber_type", "G.652.D"),
+                         capacity=s.get("capacity", 2))
+
+    # Create engine and inject manual network
+    engine = RealOTNSimulationEngine()
+    engine.network_graph = ng
+    engine.propagator.network_graph_wrapper = ng
+    engine.current_network = ng.graph
+
+    # Register services manually into ServiceManager
+    sm = engine.service_manager
+    sm.clear_all_services()
+    for svc in manual_state["services"]:
+        path_seq = svc["path_sequence"]
+        service = RealServicePath(
+            service_id=svc["service_id"],
+            path_sequence=path_seq,
+            source=svc["source"],
+            target=svc["target"],
+            assigned_wavelength=svc.get("assigned_wavelength"),
+            odu4_container_index=svc.get("odu4_container_index")
+        )
+        sm.services[svc["service_id"]] = service
+        # Update usage maps
+        edges = [(path_seq[i], path_seq[i + 1]) for i in range(len(path_seq) - 1)]
+        for u, v in edges:
+            if svc.get("assigned_wavelength"):
+                sm.wavelength_usage[(u, v, svc["assigned_wavelength"])] = svc["assigned_wavelength"]
+            if svc.get("odu4_container_index") is not None:
+                sm.odu4_usage[(u, v, svc["odu4_container_index"])] = svc["odu4_container_index"]
+
+    return ng, engine
+
+
+def run_manual_config_wizard():
+    """Render the 4-phase manual configuration wizard."""
+    _init_manual_state()
+    state = st.session_state.manual_state
+
+    st.title("🔧 人工网管配置模式")
+    st.caption("分阶段完成站点、机框、光缆、波道的配置，并运行故障仿真")
+
+    tabs = st.tabs(["阶段1: 站点创建", "阶段2: 机框配置", "阶段3: 光缆连接", "阶段4: 波长配置与仿真"])
+
+    # ================= Phase 1: NE Creation =================
+    with tabs[0]:
+        st.subheader("阶段1：网元创建与类型指定")
+        c1, c2 = st.columns([1, 2])
+        with c1:
+            with st.container(border=True):
+                node_type = st.selectbox("网元类型", ["OADM", "OXC", "ROADM", "HUB"], key="mc_node_type")
+                node_id = st.text_input("网元 ID", value=f"NE{len(state['nodes']) + 1}", key="mc_node_id")
+                col_lat, col_lon = st.columns(2)
+                with col_lat:
+                    lat = st.number_input("纬度", value=37.77, format="%.4f", key="mc_lat")
+                with col_lon:
+                    lon = st.number_input("经度", value=-122.41, format="%.4f", key="mc_lon")
+                shelf_count = st.slider("子架数量", 1, 16, 1, key="mc_shelf_count")
+
+                if st.button("添加网元", key="mc_add_node"):
+                    if node_id in state["nodes"]:
+                        st.warning(f"网元 {node_id} 已存在")
+                    else:
+                        # Initialize default rack config for all 16 slots
+                        default_rack = get_default_rack()
+                        state["nodes"][node_id] = {
+                            "node_type": node_type,
+                            "lat": lat,
+                            "lon": lon,
+                            "capacity": 40,
+                            "shelf_count": shelf_count,
+                            "rack_config": default_rack,
+                        }
+                        st.success(f"已添加网元 {node_id}")
+                        st.rerun()
+
+        with c2:
+            if state["nodes"]:
+                node_df = []
+                for nid, info in state["nodes"].items():
+                    node_df.append({
+                        "网元ID": nid,
+                        "类型": info["node_type"],
+                        "纬度": info["lat"],
+                        "经度": info["lon"],
+                        "子架数": info.get("shelf_count", 1)
+                    })
+                st.dataframe(node_df, use_container_width=True)
+
+                remove_nid = st.selectbox("删除网元", [""] + list(state["nodes"].keys()), key="mc_remove_node")
+                if remove_nid and st.button("确认删除", key="mc_confirm_del_node"):
+                    state["nodes"].pop(remove_nid, None)
+                    # Also remove related spans
+                    state["spans"] = [s for s in state["spans"]
+                                      if s["node1"] != remove_nid and s["node2"] != remove_nid]
+                    # And related services
+                    state["services"] = [svc for svc in state["services"]
+                                         if remove_nid not in svc.get("path_sequence", [])]
+                    st.rerun()
+            else:
+                st.info("尚未创建网元，请在左侧表单添加")
+
+    # ================= Phase 2: Rack Config =================
+    with tabs[1]:
+        st.subheader("阶段2：机框展开图与板卡配置")
+        if not state["nodes"]:
+            st.info("请先完成阶段1的网元创建")
+        else:
+            from ui.rack_visualizer import render_rack_config
+            node_ids = sorted(state["nodes"].keys())
+            selected_node = st.selectbox("选择要配置的网元", node_ids, key="mc_rack_node")
+
+            current_rack = state["nodes"][selected_node].get("rack_config", get_default_rack())
+            updated_rack = render_rack_config(
+                selected_node,
+                current_rack,
+                key_prefix="mc_rack"
+            )
+            state["nodes"][selected_node]["rack_config"] = updated_rack
+
+    # ================= Phase 3: Cable Config =================
+    with tabs[2]:
+        st.subheader("阶段3：双纤光缆连接")
+        if len(state["nodes"]) < 2:
+            st.info("请至少创建两个网元")
+        else:
+            updated_spans = render_cable_config(
+                state["nodes"],
+                state["spans"],
+                key_prefix="mc_span"
+            )
+            state["spans"] = updated_spans
+            render_span_visualization(state["nodes"], state["spans"])
+
+    # ================= Phase 4: Lambda + Simulation =================
+    with tabs[3]:
+        st.subheader("阶段4：业务波道分配与故障仿真")
+        if len(state["nodes"]) < 2 or not state["spans"]:
+            st.info("请完成阶段1和阶段3后再进行波长配置")
+        else:
+            services, w_usage, o_usage = render_lambda_assignment(
+                state["nodes"],
+                state["spans"],
+                state["services"],
+                state["wavelength_usage"],
+                state["odu4_usage"],
+                key_prefix="mc_lambda"
+            )
+            state["services"] = services
+            state["wavelength_usage"] = w_usage
+            state["odu4_usage"] = o_usage
+
+            st.divider()
+
+            # Build topology button
+            col_build, col_export = st.columns(2)
+            with col_build:
+                if st.button("完成配置并生成拓扑", type="primary", key="mc_build"):
+                    ng, engine = build_manual_topology(state)
+                    state["network_graph"] = ng
+                    state["real_engine"] = engine
+                    state["topology_ready"] = True
+                    state["alarms"] = []
+                    state["alarm_records"] = []
+                    st.success("拓扑生成完成！可以选择故障场景进行仿真")
+                    st.rerun()
+
+            with col_export:
+                if st.button("导出拓扑 JSON", key="mc_export"):
+                    topo_json = export_manual_topology(state)
+                    filepath = save_topology_to_file(topo_json)
+                    st.success(f"拓扑已导出: {filepath}")
+
+            # Simulation controls
+            if state.get("topology_ready") and state["real_engine"]:
+                st.markdown("#### 故障注入与仿真")
+                engine = state["real_engine"]
+
+                # Target selection
+                target_options = []
+                target_options.extend([(f"节点: {nid}", "node", nid) for nid in state["nodes"]])
+                target_options.extend([
+                    (f"光缆: {s['span_id']} ({s['node1']}—{s['node2']})", "span", s["span_id"])
+                    for s in state["spans"]
+                ])
+
+                target_labels = [t[0] for t in target_options]
+                selected_target_idx = st.selectbox("选择故障对象", range(len(target_labels)),
+                                                   format_func=lambda i: target_labels[i],
+                                                   key="mc_target")
+                _, target_kind, target_value = target_options[selected_target_idx]
+
+                # Scenario selection
+                scenario_list = engine.list_all_scenarios()
+                scenario_options = [(f"{s['id']}: {s['name']}", s["id"]) for s in scenario_list]
+                scenario_labels = [s[0] for s in scenario_options]
+                scenario_ids = [s[1] for s in scenario_options]
+                sel_scenario_idx = st.selectbox("选择故障场景", range(len(scenario_labels)),
+                                                format_func=lambda i: scenario_labels[i],
+                                                key="mc_scenario")
+                scenario_id = scenario_ids[sel_scenario_idx]
+
+                c_run, c_clear = st.columns(2)
+                with c_run:
+                    if st.button("运行仿真", type="primary", key="mc_run_sim"):
+                        target_node = target_value if target_kind == "node" else None
+                        target_edge = None
+                        if target_kind == "span":
+                            span = state["network_graph"].links.get(target_value)
+                            if span:
+                                target_edge = (span.node1, span.node2)
+
+                        request = SimulationRequest(
+                            scenario_id=scenario_id,
+                            target_node=target_node,
+                            target_edge=target_edge,
+                            service_count=0
+                        )
+                        result = engine.execute_simulation(request)
+                        if result.success:
+                            state["alarms"] = result.generated_alarms
+                            # Convert to records
+                            from config.config import GeneratorConfig
+                            cfg = GeneratorConfig()
+                            collector = DataCollector(cfg)
+                            step_time = datetime.now().strftime("%Y/%m/%d %H:%M")
+                            records = collector.collect_from_events(
+                                result.generated_alarms,
+                                topology_id=f"Manual_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                                step_time=step_time,
+                                scenario_id=scenario_id
+                            )
+                            state["alarm_records"] = records
+                            st.success(f"仿真完成！生成 {len(result.generated_alarms)} 条告警")
+                        else:
+                            st.error(f"仿真失败: {result.error_message}")
+                        st.rerun()
+
+                with c_clear:
+                    if st.button("清除告警", key="mc_clear_alarms"):
+                        state["alarms"] = []
+                        state["alarm_records"] = []
+                        if engine:
+                            engine.propagator.reset_simulation()
+                        st.rerun()
+
+                # Alarm display
+                if state["alarm_records"]:
+                    st.markdown("#### 告警结果")
+                    alarm_data = []
+                    for rec in state["alarm_records"]:
+                        alarm_data.append({
+                            "告警级别": rec.alarm_level,
+                            "告警名称": rec.alarm_name,
+                            "设备": rec.device,
+                            "定位信息": rec.location_info,
+                            "最近发生时间": rec.occur_time,
+                        })
+                    alarm_df = pd.DataFrame(alarm_data)
+                    st.dataframe(alarm_df, use_container_width=True)
+
+                    # Export CSV
+                    csv = alarm_df.to_csv(index=False, encoding="utf-8-sig")
+                    st.download_button(
+                        label="导出告警 CSV",
+                        data=csv,
+                        file_name=f"manual_alarms_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                        mime="text/csv"
+                    )
+
+                    with st.expander("查看详细告警信息"):
+                        for rec in state["alarm_records"]:
+                            st.markdown(f"""
+                            **{rec.alarm_name}** | **{rec.alarm_level}** | 设备: `{rec.device}`
+
+                            定位信息: `{rec.location_info}`
+
+                            时间: {rec.occur_time}
+                            """)
+                            st.divider()
+
+
+# ---------------------------------------------------------------------------
+# Main entry point with mode switch
+# ---------------------------------------------------------------------------
+def main():
+    config_mode = st.radio(
+        "配置模式",
+        ["自动生成（原有）", "人工网管配置（新增）"],
+        horizontal=True,
+        key="global_config_mode"
+    )
+    if config_mode == "自动生成（原有）":
+        run_auto_mode()
+    else:
+        run_manual_config_wizard()
+
 
 if __name__ == "__main__":
     main()
