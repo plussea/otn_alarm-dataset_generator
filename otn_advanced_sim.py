@@ -22,9 +22,9 @@ from ui.rack_visualizer import render_node_rack_selector, get_default_rack
 from ui.cable_config_dialog import render_cable_config, render_span_visualization
 from ui.lambda_assignment import render_lambda_assignment
 from ui.topology_io import export_manual_topology, save_topology_to_file
-from core.network_graph import NetworkGraph, Node as RealNode, NetworkElement, OpticalSpan, OpticalFiber, BOARD_TYPES
 from core.simulation_engine import OTNSimulationEngine as RealOTNSimulationEngine, SimulationRequest
-from core.service_manager import ServicePath as RealServicePath
+from core.topology_builders import ManualTopologyBuilder, AutoTopologyBuilder
+from core.alarm_adapter import LegacyAlarmAdapter
 from generator.data_collector import DataCollector
 from generator.alarm_exporter import AlarmExporter
 
@@ -1376,115 +1376,6 @@ def _init_manual_state():
         }
 
 
-def build_manual_topology(manual_state: dict) -> tuple:
-    """
-    Build real NetworkGraph and OTNSimulationEngine from manual configuration.
-    Returns (network_graph, engine).
-    """
-    ng = NetworkGraph()
-    ng.graph = nx.Graph()
-    ng.nodes = {}
-    ng.links = {}
-
-    # Build nodes with NetworkElements
-    for node_id, info in manual_state["nodes"].items():
-        lat = info.get("lat", 0.0)
-        lon = info.get("lon", 0.0)
-        node_type = info.get("node_type", "OADM")
-        capacity = info.get("capacity", 40)
-
-        real_node = RealNode(node_id=node_id, node_type=node_type,
-                             location=(lat, lon), capacity=capacity)
-        real_node.network_element = NetworkElement(ne_id=node_id)
-
-        rack_config = info.get("rack_config", get_default_rack())
-        slots = list(rack_config.keys())
-        real_node.network_element.add_shelf(0, slots, BOARD_TYPES)
-
-        # Overwrite slot contents to match manual config exactly
-        for slot_num, slot_data in rack_config.items():
-            real_node.network_element.shelves[0]["slots"][slot_num] = {
-                "board_type": slot_data.get("board_type", "TNK3SLO1"),
-                "ports": []
-            }
-            for port_cfg in slot_data.get("ports", []):
-                real_node.network_element.shelves[0]["slots"][slot_num]["ports"].append(
-                    {"port_id": port_cfg.get("port_id", "1"),
-                     "port_type": port_cfg.get("port_type", "OUT"),
-                     "sub_port": port_cfg.get("sub_port"),
-                     "layer": port_cfg.get("layer")}
-                )
-
-        ng.nodes[node_id] = real_node
-        ng.graph.add_node(node_id, node_type=node_type,
-                          latitude=lat, longitude=lon, capacity=capacity)
-
-    # Build spans (OpticalSpan)
-    for s in manual_state["spans"]:
-        span = OpticalSpan(
-            span_id=s["span_id"],
-            node1=s["node1"],
-            node2=s["node2"],
-            distance=s["distance"],
-            capacity=s.get("capacity", 2),
-            fiber_type=s.get("fiber_type", "G.652.D"),
-            tx_fiber=OpticalFiber(
-                direction="TX",
-                cable_type="GYTA53-24B1.3",
-                fiber_type="G.652.D",
-                core_id=s["tx_core"],
-                length=s["distance"],
-                attenuation=s.get("attenuation", 0.22),
-                dispersion=s.get("dispersion", 17.0)
-            ),
-            rx_fiber=OpticalFiber(
-                direction="RX",
-                cable_type="GYTA53-24B1.3",
-                fiber_type="G.652.D",
-                core_id=s["rx_core"],
-                length=s["distance"],
-                attenuation=s.get("attenuation", 0.22),
-                dispersion=s.get("dispersion", 17.0)
-            )
-        )
-        ng.links[s["span_id"]] = span
-        ng.graph.add_edge(s["node1"], s["node2"],
-                         link_id=s["span_id"],
-                         distance=s["distance"],
-                         fiber_type=s.get("fiber_type", "G.652.D"),
-                         capacity=s.get("capacity", 2))
-
-    # Create engine and inject manual network
-    engine = RealOTNSimulationEngine()
-    engine.network_graph = ng
-    engine.propagator.network_graph_wrapper = ng
-    engine.current_network = ng.graph
-
-    # Register services manually into ServiceManager
-    sm = engine.service_manager
-    sm.clear_all_services()
-    for svc in manual_state["services"]:
-        path_seq = svc["path_sequence"]
-        service = RealServicePath(
-            service_id=svc["service_id"],
-            path_sequence=path_seq,
-            source=svc["source"],
-            target=svc["target"],
-            assigned_wavelength=svc.get("assigned_wavelength"),
-            odu4_container_index=svc.get("odu4_container_index")
-        )
-        sm.services[svc["service_id"]] = service
-        # Update usage maps
-        edges = [(path_seq[i], path_seq[i + 1]) for i in range(len(path_seq) - 1)]
-        for u, v in edges:
-            if svc.get("assigned_wavelength"):
-                sm.wavelength_usage[(u, v, svc["assigned_wavelength"])] = svc["assigned_wavelength"]
-            if svc.get("odu4_container_index") is not None:
-                sm.odu4_usage[(u, v, svc["odu4_container_index"])] = svc["odu4_container_index"]
-
-    return ng, engine
-
-
 def run_manual_config_wizard():
     """Render the 4-phase manual configuration wizard."""
     _init_manual_state()
@@ -1609,7 +1500,12 @@ def run_manual_config_wizard():
             col_build, col_export = st.columns(2)
             with col_build:
                 if st.button("完成配置并生成拓扑", type="primary", key="mc_build"):
-                    ng, engine = build_manual_topology(state)
+                    ng, sm = ManualTopologyBuilder.build(state)
+                    engine = RealOTNSimulationEngine()
+                    engine.network_graph = ng
+                    engine.propagator.network_graph_wrapper = ng
+                    engine.current_network = ng.graph
+                    engine.service_manager = sm
                     state["network_graph"] = ng
                     state["real_engine"] = engine
                     state["topology_ready"] = True

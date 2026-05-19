@@ -5,7 +5,9 @@
       "Bash(git restore:*)",
       "Bash(git checkout:*)",
       "Bash(python merge_alarm_datasets.py)",
-      "Bash(python -c \"from ui.rack_visualizer import render_rack_config; from ui.cable_config_dialog import render_cable_config; from ui.lambda_assignment import render_lambda_assignment; from ui.topology_io import export_manual_topology; print\\('All UI modules imported successfully'\\)\")"
+      "Bash(python -c \"from ui.rack_visualizer import render_rack_config; from ui.cable_config_dialog import render_cable_config; from ui.lambda_assignment import render_lambda_assignment; from ui.topology_io import export_manual_topology; print\\('All UI modules imported successfully'\\)\")",
+      "mcp__12306__get-tickets",
+      "Bash(python *)"
     ]
   }
 }

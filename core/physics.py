@@ -384,3 +384,4 @@ def calculate_osnr(distance_km: float, num_amplifiers: int = 0, initial_power_db
         OSNR in dB
     """
     return _physics_instance.calculate_osnr(distance_km, num_amplifiers, initial_power_dbm)
+

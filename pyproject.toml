@@ -1,0 +1,14 @@
+[project]
+name = "otn-alarm-dataset-generator"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "networkx>=3.1",
+    "numpy>=1.24.4",
+    "pandas>=2.0.3",
+    "plotly>=6.7.0",
+    "pyvis>=0.3.2",
+    "streamlit>=1.40.1",
+]

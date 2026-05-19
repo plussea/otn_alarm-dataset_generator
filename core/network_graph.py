@@ -491,6 +491,97 @@ class NetworkGraph:
         self.topology_type = "STAR"
         return self.graph
 
+    def create_linear_topology(self, num_nodes: int = 10) -> nx.Graph:
+        """
+        Create a linear chain topology
+
+        Args:
+            num_nodes: Number of nodes in the chain
+
+        Returns:
+            NetworkX Graph object
+        """
+        print(f"Creating linear topology with {num_nodes} nodes...")
+
+        # Clear existing graph
+        self.graph.clear()
+        self.nodes.clear()
+        self.links.clear()
+
+        # Create random geographic positions
+        positions = self._generate_random_positions(num_nodes)
+
+        # Create nodes
+        for i in range(num_nodes):
+            node_id = f"N{i+1}"
+            node_type = "OADM" if i in [0, num_nodes - 1] else "OLA"
+            location = positions[i]
+            capacity = random.choice([40, 80, 96])
+
+            node = Node(node_id, node_type, location, capacity)
+            self._init_node_ne(node)
+            self.nodes[node_id] = node
+
+            self.graph.add_node(node_id, **{
+                'node_type': node_type,
+                'latitude': location[0],
+                'longitude': location[1],
+                'capacity': capacity
+            })
+
+        # Create chain connections
+        for i in range(num_nodes - 1):
+            node1 = f"N{i+1}"
+            node2 = f"N{i+2}"
+
+            lat1, lon1 = self.nodes[node1].location
+            lat2, lon2 = self.nodes[node2].location
+            distance = self._calculate_distance(lat1, lon1, lat2, lon2)
+
+            span_id = f"L{i+1:03d}"
+            fiber_type = "G.652"
+            link_capacity = 4
+            tx_core = 1
+            rx_core = 13
+
+            span = OpticalSpan(
+                span_id=span_id,
+                node1=node1,
+                node2=node2,
+                distance=distance,
+                capacity=link_capacity,
+                fiber_type=fiber_type,
+                tx_fiber=OpticalFiber(
+                    direction="TX",
+                    cable_type="GYTA53-24B1.3",
+                    fiber_type="G.652.D",
+                    core_id=tx_core,
+                    length=distance,
+                    attenuation=0.22,
+                    dispersion=17.0
+                ),
+                rx_fiber=OpticalFiber(
+                    direction="RX",
+                    cable_type="GYTA53-24B1.3",
+                    fiber_type="G.652.D",
+                    core_id=rx_core,
+                    length=distance,
+                    attenuation=0.22,
+                    dispersion=17.0
+                )
+            )
+            self.links[span_id] = span
+
+            self.graph.add_edge(node1, node2, **{
+                'link_id': span_id,
+                'distance': distance,
+                'fiber_type': fiber_type,
+                'capacity': link_capacity
+            })
+
+        self.topology_type = "LINEAR"
+        return self.graph
+
     def _generate_random_positions(self, num_nodes: int) -> List[Tuple[float, float]]:
         """Generate random geographic positions within a reasonable range"""
         positions = []
