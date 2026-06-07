@@ -33,10 +33,19 @@ class OTNSimulationFrontend:
         # Get all scenarios
         scenarios = self.engine.list_all_scenarios()
 
-        # Group scenarios by category
-        physical_scenarios = [s for s in scenarios if s["id"] in ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"]]
-        electrical_scenarios = [s for s in scenarios if s["id"] in ["S11", "S12", "S13"]]
-        protocol_scenarios = [s for s in scenarios if s["id"] in ["S14", "S15", "S16", "S17", "S18", "S19", "S20"]]
+        # Group scenarios by category (updated for S01-S38)
+        physical_scenarios = [s for s in scenarios if s["id"] in [
+            "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10",
+            "S21", "S22", "S23"  # New physical layer scenarios
+        ]]
+        electrical_scenarios = [s for s in scenarios if s["id"] in [
+            "S11", "S12", "S13",  # Original electrical
+            "S25", "S28", "S29", "S31", "S36"  # New equipment/system scenarios
+        ]]
+        protocol_scenarios = [s for s in scenarios if s["id"] in [
+            "S14", "S15", "S16", "S17", "S18", "S19", "S20",  # Original protocol
+            "S26", "S32", "S33", "S34", "S35", "S37", "S38"  # New protocol scenarios
+        ]]
 
         col1, col2, col3 = st.columns(3)
 
@@ -50,16 +59,16 @@ class OTNSimulationFrontend:
             )
 
         with col2:
-            st.markdown("**⚡ 电层/系统故障**")
+            st.markdown("**⚡ 设备/系统故障**")
             selected_scenario_electrical = st.selectbox(
-                "选择电层故障场景",
+                "选择设备/系统故障场景",
                 options=electrical_scenarios,
                 format_func=lambda x: f"{x['id']} - {x['name']}",
                 key="electrical_scenario"
             )
 
         with col3:
-            st.markdown("**🔧 协议层故障**")
+            st.markdown("**🔧 协议层/服务层故障**")
             selected_scenario_protocol = st.selectbox(
                 "选择协议层故障场景",
                 options=protocol_scenarios,
@@ -182,15 +191,38 @@ class OTNSimulationFrontend:
             st.info(scenario_info['root_cause'])
 
         with col2:
-            st.markdown("**主告警:**")
+            # Count alarms
+            primary_count = len(scenario_info['primary_alarms'])
+            derivative_count = len(scenario_info['derivative_alarms'])
+            st.markdown(f"**主告警:** {primary_count} 种")
             for alarm in scenario_info['primary_alarms']:
                 st.code(f"• {alarm}", language=None)
 
-            st.markdown("**衍生告警:**")
-            for alarm in scenario_info['derivative_alarms']:
+            st.markdown(f"**衍生告警:** {derivative_count} 种")
+            # Show first 6 derivatives
+            for alarm in scenario_info['derivative_alarms'][:6]:
                 st.code(f"• {alarm}", language=None)
+            if derivative_count > 6:
+                st.caption(f"... 还有 {derivative_count - 6} 种衍生告警")
 
-        st.markdown("**传播逻辑:**")
+        # Show propagation chain visualization
+        st.markdown("**🔗 告警传播链:**")
+        if scenario_id == "S21":
+            st.markdown("`RLOS → OTUk_LOF → ODU_LOF → PM_BDI → SM_BDI → SRV_INT`")
+        elif scenario_id == "S22":
+            st.markdown("`IOP_LOW → PM_BIP8_SD → PM_BEI_SD → SER_SLA_DEG` (降级)\n或 `IOP_LOW → OTUk_LOF → ODU_LOF → PM_BDI → SRV_INT` (中断)")
+        elif scenario_id == "S26":
+            st.markdown("`FEC_C_SD → PM_BIP8_SD → PM_BEI_SD → SER_SLA_DEG`")
+        elif scenario_id == "S29":
+            st.markdown("`FAIL/UNIT_FAIL → POWERALM → SPEED_FLUCT → LOC_FAULT → SRV_INT`")
+        elif scenario_id == "S31":
+            st.markdown("`RLOS → SRV_INT → RX_W_TO_P → RX_SWTR → RX_P_TO_W → 恢复`")
+        elif scenario_id == "S36":
+            st.markdown("`FAIL → SRV_INT → 自动恢复`")
+        else:
+            st.markdown("_传播链请参考场景逻辑规则_")
+
+        st.markdown("**📝 传播逻辑:**")
         st.info(scenario_info['logic_rule'])
 
     def execute_simulation(self, scenario_id: str, network_config: Dict[str, Any]) -> Optional[Any]:
@@ -534,11 +566,11 @@ class OTNSimulationFrontend:
                                 network_config["path_type"]
                             )
 
-                            # Execute all scenarios
+                            # Execute all scenarios (S01-S38, total 35)
                             results = self.engine.execute_all_scenarios(service_count=0)
                             self.simulation_results.extend(results)
 
-                            st.success(f"✅ 成功执行 {len(results)} 个场景")
+                            st.success(f"✅ 成功执行 {len(results)}/35 个场景")
 
                             # Store results
                             st.session_state["batch_results"] = results
@@ -550,7 +582,7 @@ class OTNSimulationFrontend:
                             st.markdown(f"**批量执行结果:**")
                             st.markdown(f"- 成功场景: {successful_count}/{len(results)}")
                             st.markdown(f"- 总告警数: {total_alarms}")
-                            st.markdown(f"- 平均告警/场景: {total_alarms/len(results):.1f}")
+                            st.markdown(f"- 平均告警/场景: {total_alarms/max(len(results), 1):.1f}")
                         else:
                             st.error("网络初始化失败，无法执行批量场景")
 
@@ -586,6 +618,26 @@ class OTNSimulationFrontend:
 
         successful_results = [r for r in self.simulation_results if r.success]
 
+        # Group by scenario category
+        scenario_categories = {
+            "physical": ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S21", "S22", "S23"],
+            "equipment": ["S11", "S12", "S13", "S25", "S28", "S29", "S31", "S36"],
+            "protocol": ["S14", "S15", "S16", "S17", "S18", "S19", "S20", "S26", "S32", "S33", "S34", "S35", "S37", "S38"]
+        }
+
+        def get_category(scenario_id):
+            for cat, ids in scenario_categories.items():
+                if scenario_id in ids:
+                    return cat
+            return "other"
+
+        # Calculate per-category stats
+        category_stats = {cat: {"count": 0, "alarms": 0} for cat in ["physical", "equipment", "protocol", "other"]}
+        for r in successful_results:
+            cat = get_category(r.scenario_id)
+            category_stats[cat]["count"] += 1
+            category_stats[cat]["alarms"] += len(r.generated_alarms)
+
         return {
             "total_scenarios": len(self.simulation_results),
             "successful_scenarios": len(successful_results),
@@ -593,17 +645,23 @@ class OTNSimulationFrontend:
             "total_execution_time": sum(r.execution_time for r in successful_results),
             "average_alarms_per_scenario": sum(len(r.generated_alarms) for r in successful_results) / len(successful_results) if successful_results else 0,
             "most_affected_services": max(r.affected_services for r in successful_results) if successful_results else 0,
-            "most_affected_nodes": max(r.affected_nodes for r in successful_results) if successful_results else 0
+            "most_affected_nodes": max(r.affected_nodes for r in successful_results) if successful_results else 0,
+            "by_category": category_stats
         }
 
     def render_complete_interface(self):
         """Render the complete frontend interface"""
-        st.title("🚨 OTN 故障仿真系统")
-        st.markdown("*专业的OTN网络故障仿真和告警传播分析系统*")
+        st.title("🚨 OTN 故障仿真系统 v2.0")
+        st.markdown("*基于真实数据的35个故障场景仿真和告警传播分析*")
 
         # Sidebar for navigation
         with st.sidebar:
             st.markdown("## 📍 导航")
+            st.markdown(f"**总场景数:** 35个")
+            st.markdown("- 物理层/光层: 13个 (S01-S10, S21-S23)")
+            st.markdown("- 设备/系统: 8个 (S11-S13, S25, S28-S29, S31, S36)")
+            st.markdown("- 协议/服务层: 14个 (S14-S20, S26, S32-S35, S37-S38)")
+
             page = st.selectbox(
                 "选择页面",
                 [

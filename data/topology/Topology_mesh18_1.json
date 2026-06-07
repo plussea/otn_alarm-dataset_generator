@@ -25,7 +25,15 @@
   "edges": [
     [
       "N1",
-      "N11"
+      "N10"
+    ],
+    [
+      "N1",
+      "N12"
+    ],
+    [
+      "N1",
+      "N14"
     ],
     [
       "N1",
@@ -33,7 +41,7 @@
     ],
     [
       "N1",
-      "N5"
+      "N3"
     ],
     [
       "N1",
@@ -45,15 +53,15 @@
     ],
     [
       "N10",
-      "N16"
+      "N12"
+    ],
+    [
+      "N10",
+      "N13"
     ],
     [
       "N10",
       "N3"
-    ],
-    [
-      "N10",
-      "N4"
     ],
     [
       "N10",
@@ -61,7 +69,7 @@
     ],
     [
       "N10",
-      "N6"
+      "N7"
     ],
     [
       "N10",
@@ -69,15 +77,15 @@
     ],
     [
       "N11",
-      "N3"
+      "N12"
     ],
     [
       "N11",
-      "N6"
+      "N5"
     ],
     [
       "N11",
-      "N9"
+      "N7"
     ],
     [
       "N12",
@@ -85,660 +93,444 @@
     ],
     [
       "N12",
-      "N15"
-    ],
-    [
-      "N12",
-      "N16"
-    ],
-    [
-      "N12",
-      "N18"
-    ],
-    [
-      "N12",
-      "N2"
-    ],
-    [
-      "N12",
-      "N3"
-    ],
-    [
-      "N12",
-      "N6"
-    ],
-    [
-      "N12",
-      "N8"
-    ],
-    [
-      "N13",
-      "N14"
-    ],
-    [
-      "N13",
-      "N18"
-    ],
-    [
-      "N14",
-      "N15"
-    ],
-    [
-      "N14",
-      "N18"
-    ],
-    [
-      "N14",
-      "N2"
-    ],
-    [
-      "N14",
-      "N3"
-    ],
-    [
-      "N14",
-      "N6"
-    ],
-    [
-      "N14",
-      "N8"
-    ],
-    [
-      "N15",
-      "N16"
-    ],
-    [
-      "N15",
       "N17"
     ],
     [
-      "N15",
-      "N18"
-    ],
-    [
-      "N15",
-      "N2"
-    ],
-    [
-      "N15",
+      "N12",
       "N3"
     ],
     [
-      "N15",
-      "N5"
-    ],
-    [
-      "N15",
-      "N6"
-    ],
-    [
-      "N15",
-      "N7"
-    ],
-    [
-      "N15",
-      "N8"
-    ],
-    [
-      "N16",
-      "N17"
-    ],
-    [
-      "N16",
-      "N5"
-    ],
-    [
-      "N16",
-      "N6"
-    ],
-    [
-      "N17",
-      "N3"
-    ],
-    [
-      "N17",
-      "N5"
-    ],
-    [
-      "N17",
+      "N12",
       "N9"
     ],
     [
-      "N18",
+      "N13",
+      "N17"
+    ],
+    [
+      "N13",
       "N3"
     ],
     [
-      "N18",
-      "N6"
+      "N13",
+      "N5"
     ],
     [
-      "N18",
-      "N8"
+      "N14",
+      "N16"
     ],
     [
-      "N2",
+      "N14",
       "N3"
     ],
     [
-      "N2",
-      "N7"
-    ],
-    [
-      "N2",
+      "N14",
       "N8"
     ],
     [
-      "N3",
+      "N15",
+      "N18"
+    ],
+    [
+      "N15",
       "N4"
     ],
     [
-      "N3",
-      "N5"
-    ],
-    [
-      "N3",
+      "N15",
       "N6"
     ],
     [
-      "N4",
+      "N16",
+      "N18"
+    ],
+    [
+      "N16",
+      "N4"
+    ],
+    [
+      "N16",
+      "N6"
+    ],
+    [
+      "N16",
+      "N9"
+    ],
+    [
+      "N17",
       "N5"
+    ],
+    [
+      "N17",
+      "N7"
+    ],
+    [
+      "N18",
+      "N6"
+    ],
+    [
+      "N2",
+      "N8"
+    ],
+    [
+      "N5",
+      "N7"
+    ],
+    [
+      "N8",
+      "N9"
     ]
   ],
   "spans": [
     {
-      "span_id": "L002",
-      "node1": "N9",
-      "node2": "N1",
-      "distance": 459.47,
-      "tx_core": 12,
-      "rx_core": 17,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L012",
+      "span_id": "L003",
       "node1": "N1",
-      "node2": "N11",
-      "distance": 1054.38,
-      "tx_core": 8,
-      "rx_core": 24,
+      "node2": "N14",
+      "distance": 515.59,
+      "tx_core": 9,
+      "rx_core": 18,
       "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L041",
-      "node1": "N17",
-      "node2": "N1",
-      "distance": 1134.67,
-      "tx_core": 1,
-      "rx_core": 23,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L049",
-      "node1": "N1",
-      "node2": "N5",
-      "distance": 1568.43,
-      "tx_core": 8,
-      "rx_core": 13,
-      "fiber_type": "G.657"
     },
     {
       "span_id": "L006",
-      "node1": "N2",
-      "node2": "N3",
-      "distance": 944.67,
-      "tx_core": 11,
-      "rx_core": 19,
+      "node1": "N3",
+      "node2": "N1",
+      "distance": 1358.22,
+      "tx_core": 3,
+      "rx_core": 21,
       "fiber_type": "G.655"
     },
     {
       "span_id": "L011",
-      "node1": "N2",
-      "node2": "N14",
-      "distance": 751.29,
-      "tx_core": 2,
-      "rx_core": 18,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L018",
-      "node1": "N2",
-      "node2": "N12",
-      "distance": 1150.19,
-      "tx_core": 5,
-      "rx_core": 20,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L019",
-      "node1": "N15",
-      "node2": "N2",
-      "distance": 790.7,
-      "tx_core": 5,
-      "rx_core": 14,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L037",
-      "node1": "N2",
-      "node2": "N8",
-      "distance": 865.07,
-      "tx_core": 10,
-      "rx_core": 20,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L043",
-      "node1": "N2",
-      "node2": "N7",
-      "distance": 1307.15,
-      "tx_core": 5,
-      "rx_core": 21,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L003",
-      "node1": "N3",
-      "node2": "N5",
-      "distance": 1297.46,
+      "node1": "N17",
+      "node2": "N1",
+      "distance": 1617.09,
       "tx_core": 1,
-      "rx_core": 14,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L013",
-      "node1": "N12",
-      "node2": "N3",
-      "distance": 1554.21,
-      "tx_core": 4,
-      "rx_core": 19,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L014",
-      "node1": "N6",
-      "node2": "N3",
-      "distance": 1041.51,
-      "tx_core": 2,
-      "rx_core": 21,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L020",
-      "node1": "N3",
-      "node2": "N17",
-      "distance": 1675.31,
-      "tx_core": 10,
-      "rx_core": 21,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L022",
-      "node1": "N11",
-      "node2": "N3",
-      "distance": 1857.97,
-      "tx_core": 3,
-      "rx_core": 13,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L026",
-      "node1": "N3",
-      "node2": "N10",
-      "distance": 1179.32,
-      "tx_core": 11,
-      "rx_core": 18,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L035",
-      "node1": "N14",
-      "node2": "N3",
-      "distance": 1524.94,
-      "tx_core": 6,
-      "rx_core": 13,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L038",
-      "node1": "N3",
-      "node2": "N4",
-      "distance": 1539.99,
-      "tx_core": 9,
-      "rx_core": 13,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L052",
-      "node1": "N15",
-      "node2": "N3",
-      "distance": 308.55,
-      "tx_core": 11,
-      "rx_core": 18,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L053",
-      "node1": "N3",
-      "node2": "N18",
-      "distance": 1589.32,
-      "tx_core": 12,
-      "rx_core": 24,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L015",
-      "node1": "N4",
-      "node2": "N5",
-      "distance": 244.7,
-      "tx_core": 3,
-      "rx_core": 22,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L029",
-      "node1": "N10",
-      "node2": "N4",
-      "distance": 980.61,
-      "tx_core": 12,
-      "rx_core": 21,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L017",
-      "node1": "N5",
-      "node2": "N15",
-      "distance": 1324.45,
-      "tx_core": 8,
       "rx_core": 23,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L027",
-      "node1": "N5",
-      "node2": "N17",
-      "distance": 563.81,
-      "tx_core": 11,
-      "rx_core": 19,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L036",
-      "node1": "N16",
-      "node2": "N5",
-      "distance": 1304.67,
-      "tx_core": 8,
-      "rx_core": 22,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L039",
-      "node1": "N5",
-      "node2": "N10",
-      "distance": 819.53,
-      "tx_core": 10,
-      "rx_core": 18,
       "fiber_type": "G.655"
     },
     {
-      "span_id": "L010",
-      "node1": "N14",
-      "node2": "N6",
-      "distance": 1926.87,
-      "tx_core": 9,
-      "rx_core": 24,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L016",
-      "node1": "N6",
-      "node2": "N16",
-      "distance": 1099.09,
-      "tx_core": 10,
-      "rx_core": 20,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L024",
-      "node1": "N6",
-      "node2": "N12",
-      "distance": 750.71,
-      "tx_core": 7,
-      "rx_core": 19,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L028",
-      "node1": "N10",
-      "node2": "N6",
-      "distance": 1804.09,
-      "tx_core": 8,
+      "span_id": "L012",
+      "node1": "N9",
+      "node2": "N1",
+      "distance": 456.72,
+      "tx_core": 6,
       "rx_core": 16,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L030",
-      "node1": "N6",
-      "node2": "N18",
-      "distance": 1463.08,
-      "tx_core": 1,
-      "rx_core": 19,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L042",
-      "node1": "N6",
-      "node2": "N15",
-      "distance": 1241.93,
-      "tx_core": 11,
-      "rx_core": 15,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L045",
-      "node1": "N11",
-      "node2": "N6",
-      "distance": 1699.9,
-      "tx_core": 8,
-      "rx_core": 18,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L051",
-      "node1": "N15",
-      "node2": "N7",
-      "distance": 1326.23,
-      "tx_core": 12,
-      "rx_core": 20,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L023",
-      "node1": "N8",
-      "node2": "N15",
-      "distance": 1535.87,
-      "tx_core": 9,
-      "rx_core": 22,
       "fiber_type": "G.655"
     },
     {
       "span_id": "L031",
-      "node1": "N12",
-      "node2": "N8",
-      "distance": 485.28,
-      "tx_core": 5,
-      "rx_core": 24,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L032",
-      "node1": "N18",
-      "node2": "N8",
-      "distance": 562.61,
-      "tx_core": 4,
-      "rx_core": 18,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L040",
-      "node1": "N8",
-      "node2": "N14",
-      "distance": 1354.41,
-      "tx_core": 11,
-      "rx_core": 14,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L009",
-      "node1": "N9",
-      "node2": "N10",
-      "distance": 1180.78,
-      "tx_core": 1,
-      "rx_core": 20,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L044",
-      "node1": "N11",
-      "node2": "N9",
-      "distance": 1504.11,
-      "tx_core": 7,
-      "rx_core": 19,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L046",
-      "node1": "N17",
-      "node2": "N9",
-      "distance": 1093.63,
-      "tx_core": 7,
-      "rx_core": 14,
-      "fiber_type": "G.652"
-    },
-    {
-      "span_id": "L005",
       "node1": "N10",
-      "node2": "N11",
-      "distance": 1283.59,
-      "tx_core": 2,
-      "rx_core": 13,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L008",
-      "node1": "N10",
-      "node2": "N16",
-      "distance": 1249.32,
-      "tx_core": 5,
-      "rx_core": 13,
-      "fiber_type": "G.657"
-    },
-    {
-      "span_id": "L001",
-      "node1": "N12",
-      "node2": "N18",
-      "distance": 1038.78,
-      "tx_core": 10,
-      "rx_core": 16,
+      "node2": "N1",
+      "distance": 1165.52,
+      "tx_core": 3,
+      "rx_core": 17,
       "fiber_type": "G.652"
     },
     {
       "span_id": "L034",
-      "node1": "N16",
+      "node1": "N1",
       "node2": "N12",
-      "distance": 1568.53,
-      "tx_core": 12,
-      "rx_core": 21,
+      "distance": 376.58,
+      "tx_core": 2,
+      "rx_core": 19,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L036",
+      "node1": "N8",
+      "node2": "N2",
+      "distance": 1974.6,
+      "tx_core": 2,
+      "rx_core": 16,
       "fiber_type": "G.657"
     },
     {
-      "span_id": "L048",
-      "node1": "N12",
-      "node2": "N14",
-      "distance": 1772.02,
-      "tx_core": 1,
-      "rx_core": 14,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L050",
-      "node1": "N15",
-      "node2": "N12",
-      "distance": 1632.35,
-      "tx_core": 2,
-      "rx_core": 22,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L004",
-      "node1": "N13",
-      "node2": "N14",
-      "distance": 1337.03,
-      "tx_core": 3,
-      "rx_core": 18,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L025",
-      "node1": "N18",
-      "node2": "N13",
-      "distance": 1559.24,
-      "tx_core": 12,
-      "rx_core": 23,
-      "fiber_type": "G.655"
-    },
-    {
-      "span_id": "L047",
-      "node1": "N15",
-      "node2": "N14",
-      "distance": 1262.39,
+      "span_id": "L002",
+      "node1": "N10",
+      "node2": "N3",
+      "distance": 1204.62,
       "tx_core": 8,
-      "rx_core": 18,
+      "rx_core": 21,
       "fiber_type": "G.652"
     },
     {
-      "span_id": "L054",
+      "span_id": "L004",
+      "node1": "N3",
+      "node2": "N12",
+      "distance": 1670.46,
+      "tx_core": 6,
+      "rx_core": 14,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L019",
       "node1": "N14",
-      "node2": "N18",
-      "distance": 848.97,
+      "node2": "N3",
+      "distance": 1771.5,
       "tx_core": 3,
-      "rx_core": 18,
+      "rx_core": 21,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L020",
+      "node1": "N3",
+      "node2": "N13",
+      "distance": 1852.08,
+      "tx_core": 12,
+      "rx_core": 23,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L008",
+      "node1": "N4",
+      "node2": "N16",
+      "distance": 216.84,
+      "tx_core": 1,
+      "rx_core": 23,
       "fiber_type": "G.657"
     },
     {
-      "span_id": "L007",
-      "node1": "N16",
-      "node2": "N15",
-      "distance": 204.22,
+      "span_id": "L029",
+      "node1": "N15",
+      "node2": "N4",
+      "distance": 109.53,
       "tx_core": 4,
-      "rx_core": 21,
+      "rx_core": 15,
       "fiber_type": "G.655"
     },
     {
-      "span_id": "L033",
-      "node1": "N15",
-      "node2": "N18",
-      "distance": 1461.26,
-      "tx_core": 9,
-      "rx_core": 21,
+      "span_id": "L001",
+      "node1": "N7",
+      "node2": "N5",
+      "distance": 1976.44,
+      "tx_core": 11,
+      "rx_core": 20,
       "fiber_type": "G.655"
     },
     {
-      "span_id": "L055",
-      "node1": "N15",
-      "node2": "N17",
-      "distance": 1778.76,
-      "tx_core": 9,
-      "rx_core": 23,
+      "span_id": "L005",
+      "node1": "N11",
+      "node2": "N5",
+      "distance": 765.53,
+      "tx_core": 5,
+      "rx_core": 20,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L009",
+      "node1": "N5",
+      "node2": "N10",
+      "distance": 1367.98,
+      "tx_core": 10,
+      "rx_core": 18,
       "fiber_type": "G.655"
     },
     {
       "span_id": "L021",
-      "node1": "N16",
+      "node1": "N5",
       "node2": "N17",
-      "distance": 1710.71,
+      "distance": 916.64,
+      "tx_core": 6,
+      "rx_core": 23,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L028",
+      "node1": "N13",
+      "node2": "N5",
+      "distance": 1945.02,
+      "tx_core": 9,
+      "rx_core": 14,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L014",
+      "node1": "N16",
+      "node2": "N6",
+      "distance": 457.91,
+      "tx_core": 12,
+      "rx_core": 20,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L023",
+      "node1": "N15",
+      "node2": "N6",
+      "distance": 533.38,
+      "tx_core": 2,
+      "rx_core": 23,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L026",
+      "node1": "N18",
+      "node2": "N6",
+      "distance": 1033.23,
+      "tx_core": 9,
+      "rx_core": 13,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L016",
+      "node1": "N7",
+      "node2": "N10",
+      "distance": 1149.75,
+      "tx_core": 11,
+      "rx_core": 18,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L030",
+      "node1": "N11",
+      "node2": "N7",
+      "distance": 1224.62,
+      "tx_core": 9,
+      "rx_core": 20,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L037",
+      "node1": "N17",
+      "node2": "N7",
+      "distance": 1100.17,
+      "tx_core": 11,
+      "rx_core": 20,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L007",
+      "node1": "N8",
+      "node2": "N14",
+      "distance": 1604.62,
       "tx_core": 8,
       "rx_core": 14,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L022",
+      "node1": "N9",
+      "node2": "N8",
+      "distance": 1635.42,
+      "tx_core": 12,
+      "rx_core": 15,
       "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L035",
+      "node1": "N16",
+      "node2": "N9",
+      "distance": 1941.89,
+      "tx_core": 10,
+      "rx_core": 16,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L038",
+      "node1": "N9",
+      "node2": "N10",
+      "distance": 1416.31,
+      "tx_core": 5,
+      "rx_core": 24,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L039",
+      "node1": "N12",
+      "node2": "N9",
+      "distance": 224.45,
+      "tx_core": 10,
+      "rx_core": 23,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L015",
+      "node1": "N11",
+      "node2": "N10",
+      "distance": 965.7,
+      "tx_core": 9,
+      "rx_core": 20,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L024",
+      "node1": "N10",
+      "node2": "N13",
+      "distance": 1230.26,
+      "tx_core": 8,
+      "rx_core": 21,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L032",
+      "node1": "N12",
+      "node2": "N10",
+      "distance": 1193.56,
+      "tx_core": 9,
+      "rx_core": 20,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L013",
+      "node1": "N12",
+      "node2": "N11",
+      "distance": 1747.79,
+      "tx_core": 11,
+      "rx_core": 20,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L010",
+      "node1": "N17",
+      "node2": "N12",
+      "distance": 1509.81,
+      "tx_core": 9,
+      "rx_core": 21,
+      "fiber_type": "G.652"
+    },
+    {
+      "span_id": "L017",
+      "node1": "N12",
+      "node2": "N14",
+      "distance": 587.7,
+      "tx_core": 8,
+      "rx_core": 19,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L033",
+      "node1": "N17",
+      "node2": "N13",
+      "distance": 1101.48,
+      "tx_core": 1,
+      "rx_core": 13,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L027",
+      "node1": "N14",
+      "node2": "N16",
+      "distance": 1839.3,
+      "tx_core": 6,
+      "rx_core": 22,
+      "fiber_type": "G.655"
+    },
+    {
+      "span_id": "L025",
+      "node1": "N15",
+      "node2": "N18",
+      "distance": 724.93,
+      "tx_core": 6,
+      "rx_core": 15,
+      "fiber_type": "G.657"
+    },
+    {
+      "span_id": "L018",
+      "node1": "N16",
+      "node2": "N18",
+      "distance": 928.81,
+      "tx_core": 5,
+      "rx_core": 14,
+      "fiber_type": "G.655"
     }
   ]
 }

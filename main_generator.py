@@ -62,12 +62,14 @@ class AlarmSampleGenerator:
         # Random seed for reproducibility
         random.seed(self.config.seed)
 
-    def generate(self, demo_mode: bool = False) -> Dict[str, Any]:
+    def generate(self, demo_mode: bool = False,
+                 export_mode: str = "legacy") -> Dict[str, Any]:
         """
         Main generation process.
 
         Args:
             demo_mode: Generate demo-sized data (smaller dataset)
+            export_mode: Export mode ("legacy" = 5 fields, "extended" = 17 fields)
 
         Returns:
             Dictionary with generation results and statistics
@@ -83,6 +85,8 @@ class AlarmSampleGenerator:
             print("Generating full dataset...")
 
         print(f"Configuration: {episode_count} Episodes × {steps_per_episode} Steps")
+        print(f"Export mode: {export_mode} ({'17 fields' if export_mode == 'extended' else '5 fields'})")
+        print(f"Total scenarios: 35 (S01-S20 original + S21-S38 real-data aligned)")
         print("=" * 50)
 
         all_records = []
@@ -156,16 +160,18 @@ class AlarmSampleGenerator:
                         result.generated_alarms,
                         topology_id,
                         formatted_time,
-                        scenario_id
+                        scenario_id,
+                        export_mode=export_mode
                     )
 
                     episode_records.append(records)
 
-                    # Export to CSV
+                    # Export to CSV with specified mode
                     csv_file = self.alarm_exporter.export_to_csv(
                         records,
                         episode_idx + 1,
-                        step_idx + 1
+                        step_idx + 1,
+                        mode=export_mode
                     )
                 else:
                     print(f"    Simulation failed: {result.error_message}")
@@ -235,6 +241,13 @@ def main():
         help="Random seed for reproducibility"
     )
 
+    parser.add_argument(
+        "--mode",
+        choices=["legacy", "extended"],
+        default="legacy",
+        help="Export mode: legacy (5 fields) or extended (17 fields)"
+    )
+
     args = parser.parse_args()
 
     # Create custom config if needed
@@ -249,15 +262,16 @@ def main():
     if args.seed:
         config.seed = args.seed
 
-    # Run generation
+    # Run generation with specified export mode
     generator = AlarmSampleGenerator(config)
-    result = generator.generate(demo_mode=args.demo)
+    result = generator.generate(demo_mode=args.demo, export_mode=args.mode)
 
     # Print final result
     print("\n" + "=" * 50)
     print("Generation Result Summary:")
     print(f"  Episodes: {result['episode_count']}")
     print(f"  Steps/Episode: {result['steps_per_episode']}")
+    print(f"  Export Mode: {args.mode}")
     print(f"  Total Records: {result['total_records']}")
     print(f"  Topology Files: {len(result['topology_files'])}")
     print(f"  Output Directory: {os.path.abspath(config.alarm_dataset_dir)}")
@@ -266,9 +280,18 @@ def main():
     if merge_alarm_datasets:
         print("\n" + "-" * 50)
         print("Merging all datasets...")
-        success = merge_alarm_datasets()
+
+        # For extended mode, also export merged extended dataset
+        if args.mode == "extended":
+            merged_extended = os.path.join(config.alarm_dataset_dir, "sim_alarm_datasets_extended.csv")
+            print(f"Merged extended dataset will be saved to: {merged_extended}")
+
+        success = merge_alarm_datasets(mode=args.mode)
         if success:
-            print("Merged dataset created: data/sim_alarm_datasets.csv")
+            if args.mode == "legacy":
+                print("Merged dataset created: data/sim_alarm_datasets.csv")
+            else:
+                print("Merged dataset created: data/alarm_datasets/sim_alarm_datasets_extended.csv")
 
 
 if __name__ == "__main__":

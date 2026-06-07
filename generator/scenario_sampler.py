@@ -1,23 +1,92 @@
 """
 Scenario Sampler - Samples fault scenarios and failure locations.
-Randomly selects from the 20 predefined fault scenarios (S01-S20).
+Randomly selects from the 35 predefined fault scenarios (S01-S38).
+Updated to include real-data aligned scenarios (S21-S38).
 """
 
 import random
 from typing import List, Tuple, Optional
 
 
-# All 20 predefined fault scenarios
+# All 35 predefined fault scenarios (S01-S20 + S21-S38)
 ALL_SCENARIOS = [
+    # Original S01-S20
     "S01", "S02", "S03", "S04", "S05",
     "S06", "S07", "S08", "S09", "S10",
     "S11", "S12", "S13", "S14", "S15",
-    "S16", "S17", "S18", "S19", "S20"
+    "S16", "S17", "S18", "S19", "S20",
+    # New S21-S38 (real-data aligned)
+    "S21", "S22", "S23", "S25",
+    "S26", "S28", "S29", "S31",
+    "S32", "S33", "S34", "S35",
+    "S36", "S37", "S38"
 ]
 
 # Scenario categories (for potential weighted sampling)
-PHYSICAL_LAYER_SCENARIOS = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"]
-ELECTRICAL_PROTOCOL_SCENARIOS = ["S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20"]
+# Physical layer: S01-S10 (original) + S21-S23 (new)
+PHYSICAL_LAYER_SCENARIOS = [
+    "S01", "S02", "S03", "S04", "S05",
+    "S06", "S07", "S08", "S09", "S10",
+    "S21", "S22", "S23"  # New physical layer scenarios
+]
+
+# Electrical/Protocol/System layer: S11-S20 (original) + S25-S38 (new)
+ELECTRICAL_PROTOCOL_SCENARIOS = [
+    "S11", "S12", "S13", "S14", "S15",
+    "S16", "S17", "S18", "S19", "S20",
+    "S25", "S26", "S28", "S29", "S31",  # New protocol/system scenarios
+    "S32", "S33", "S34", "S35", "S36", "S37", "S38"
+]
+
+# High priority scenarios (based on real data frequency)
+HIGH_PRIORITY_SCENARIOS = [
+    "S01", "S02",  # Original high frequency
+    "S21",  # RLOS - 10.1% of real data
+    "S22",  # IOP_LOW - 9.8% of real data
+    "S26",  # FEC - 3.5% of real data
+    "S29",  # Equipment failure - 2% of real data
+]
+
+# Scenario description mapping
+SCENARIO_NAMES = {
+    # Original
+    "S01": "光纤断裂",
+    "S02": "线路衰减",
+    "S03": "输入功率过载",
+    "S04": "分插复用故障",
+    "S05": "激光器老化",
+    "S06": "ALS触发",
+    "S07": "泵浦激光器故障",
+    "S08": "光模块不匹配",
+    "S09": "频谱分析失败",
+    "S10": "ALC调整失败",
+    "S11": "背板总线故障",
+    "S12": "软件升级失败",
+    "S13": "DCN冲突",
+    "S14": "OSUflex配置错误",
+    "S15": "以太网广播风暴",
+    "S16": "时钟同步丢失",
+    "S17": "APS协议失败",
+    "S18": "集群链路故障",
+    "S19": "PTP时间同步失败",
+    "S20": "数据库损坏",
+    # New real-data aligned
+    "S21": "光纤断裂(真实数据)",
+    "S22": "光功率衰减",
+    "S23": "激光器故障(真实数据)",
+    "S25": "配置失配",
+    "S26": "FEC信号劣化",
+    "S28": "GFP客户信号丢失",
+    "S29": "设备故障与电源异常",
+    "S31": "保护倒换与恢复",
+    "S32": "OTU帧丢失震荡",
+    "S33": "PM连接锁定",
+    "S34": "SM踪迹标识失配",
+    "S35": "OPU客户信号失效",
+    "S36": "故障自动恢复",
+    "S37": "信号劣化升级",
+    "S38": "多点链路故障",
+}
 
 
 class ScenarioSampler:
@@ -39,10 +108,10 @@ class ScenarioSampler:
 
     def sample_scenario(self) -> str:
         """
-        Sample a random fault scenario from S01-S20.
+        Sample a random fault scenario from S01-S38.
 
         Returns:
-            Scenario ID (e.g., "S01", "S15")
+            Scenario ID (e.g., "S01", "S21", "S38")
         """
         if self.weighted_sampling and self.scenario_history:
             # Try to balance the sampling
