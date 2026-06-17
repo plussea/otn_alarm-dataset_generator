@@ -65,6 +65,8 @@ class EnhancedAlarmType(Enum):
     TPN_MISMATCH = "TPN_MISMATCH"    # 6434 - Tributary Port Number Mismatch
     OSUFLEX_LOFLOM = "OSUFLEX_LOFLOM"  # 6072 - OSUflex Loss of Frame/Loss of Multi-frame
     OSUFLEX_PM_AIS = "OSUFLEX_PM_AIS"  # 6075 - OSUflex Path Monitoring AIS
+    ODUk_PM_AIS = "ODUk_PM_AIS"        # 6070 - ODUk Path Monitoring AIS
+    ODUk_PM_SSF = "ODUk_PM_SSF"        # 6071 - ODUk Path Monitoring Server Signal Fail
     ETHOAM_SELF_LOOP = "ETHOAM_SELF_LOOP"  # 5456
     FLOW_OVER = "FLOW_OVER"          # 5493 - Flow Over
     PORT_EXC_TRAFFIC = "PORT_EXC_TRAFFIC"  # 6181
@@ -73,7 +75,10 @@ class EnhancedAlarmType(Enum):
     LTI = "LTI"                      # 5701 - Loss of Time Information
     R_SLIP = "R_SLIP"                # 8802 - Receiver Slip
     R_OOF = "R_OOF"                  # 8250 - Receiver Out of Frame
+    R_LOS = "R_LOS"                  # 8201 - Receiver Loss of Signal
     OTUk_LOF = "OTUk_LOF"            # 8501 - OTUk Loss of Frame
+    OTUk_AIS = "OTUk_AIS"            # 8502 - OTUk Alarm Indication Signal
+    OTUk_BDI = "OTUk_BDI"            # 8503 - OTUk Backward Defect Indication
     APS_FAIL = "APS_FAIL"            # 5205 - Automatic Protection Switching Fail
     K1_K2_M = "K1_K2_M"              # 5579 - K1/K2 Mismatch
     FOP_PM = "FOP_PM"                # 5509 - Failure of Protocol Path Monitoring
@@ -199,6 +204,8 @@ class EnhancedAlarmEvent:
             "TPN_MISMATCH": "6434",
             "OSUFLEX_LOFLOM": "6072",
             "OSUFLEX_PM_AIS": "6075",
+            "ODUk_PM_AIS": "6070",
+            "ODUk_PM_SSF": "6071",
             "ETHOAM_SELF_LOOP": "5456",
             "FLOW_OVER": "5493",
             "PORT_EXC_TRAFFIC": "6181",
@@ -207,7 +214,10 @@ class EnhancedAlarmEvent:
             "LTI": "5701",
             "R_SLIP": "8802",
             "R_OOF": "8250",
+            "R_LOS": "8201",
             "OTUk_LOF": "8501",
+            "OTUk_AIS": "8502",
+            "OTUk_BDI": "8503",
             "APS_FAIL": "5205",
             "K1_K2_M": "5579",
             "FOP_PM": "5509",
@@ -246,9 +256,9 @@ class EnhancedAlarmPropagator:
             scenario_id="S01",
             name="Fiber Cut",
             root_cause="Sever physical fiber cable between Site A and Site B",
-            primary_alarms=[EnhancedAlarmType.OTS_LOS, EnhancedAlarmType.OSC_LOS],
-            derivative_alarms=[EnhancedAlarmType.OMS_LOS_P, EnhancedAlarmType.OCH_LOS_P],
-            logic_rule="Loss of light at FIU/OA triggers OTS_LOS. Signal loss propagates to OMS, OCh, and OTU layers. Peer site reports BDI."
+            primary_alarms=[EnhancedAlarmType.R_LOS, EnhancedAlarmType.R_LOS],
+            derivative_alarms=[EnhancedAlarmType.ODUk_PM_AIS, EnhancedAlarmType.ODUk_PM_SSF],
+            logic_rule="Fiber cut causes R_LOS on both adjacent nodes. Source node detects ODUk_PM_AIS and ODUk_PM_SSF. No downstream propagation."
         )
 
         # S02: Line Attenuation High
@@ -448,10 +458,12 @@ class EnhancedAlarmPropagator:
         return {
             EnhancedAlarmType.OTS_LOS: [
                 EnhancedAlarmType.OMS_LOS_P, EnhancedAlarmType.OCH_LOS_P,
-                EnhancedAlarmType.R_SLIP, EnhancedAlarmType.R_OOF
+                EnhancedAlarmType.R_SLIP, EnhancedAlarmType.R_OOF,
+                EnhancedAlarmType.OTUk_AIS, EnhancedAlarmType.OTUk_BDI
             ],
             EnhancedAlarmType.OMS_LOS_P: [
-                EnhancedAlarmType.OCH_LOS_P
+                EnhancedAlarmType.OCH_LOS_P,
+                EnhancedAlarmType.OTUk_AIS
             ],
             EnhancedAlarmType.IN_PWR_HIGH: [
                 EnhancedAlarmType.B1_EXC
@@ -614,6 +626,9 @@ class EnhancedAlarmPropagator:
     def _simulate_link_scenario(self, scenario: FaultScenario, failed_edge: Tuple[str, str],
                                network_graph: nx.Graph, service_manager: ServiceManager) -> List[EnhancedAlarmEvent]:
         """Simulate link-based fault scenarios"""
+        if scenario.scenario_id == "S01":
+            return self._simulate_fiber_cut(scenario, failed_edge, service_manager)
+
         generated_alarms = []
 
         # Get services using this edge
@@ -669,6 +684,68 @@ class EnhancedAlarmPropagator:
                 scenario, service, failed_edge, network_graph
             )
             generated_alarms.extend(service_alarms)
+            service.status = "FAILED"
+
+        return generated_alarms
+
+    def _simulate_fiber_cut(self, scenario: FaultScenario, failed_edge: Tuple[str, str],
+                            service_manager: ServiceManager) -> List[EnhancedAlarmEvent]:
+        """S01: Fiber cut simulation.
+        R_LOS on both adjacent nodes, ODUk_PM_AIS + ODUk_PM_SSF on each affected service's source node.
+        No downstream AIS chain, no upstream BDI chain.
+        """
+        generated_alarms = []
+
+        affected_services = service_manager.get_services_using_edge(failed_edge)
+        print(f"Affected Services: {len(affected_services)}")
+
+        span = None
+        if self.network_graph_wrapper:
+            span = self.network_graph_wrapper.get_span_for_edge(failed_edge)
+
+        # R_LOS on both endpoint nodes of the cut fiber
+        nodes = [failed_edge[0], failed_edge[1]]
+        for i, node_id in enumerate(nodes):
+            direction = None
+            if span:
+                other_node = failed_edge[1] if node_id == failed_edge[0] else failed_edge[0]
+                fiber = span.get_fiber_for_direction(node_id, other_node)
+                direction = fiber.direction if fiber else None
+
+            alarm = EnhancedAlarmEvent(
+                timestamp=time.time() + i * 0.1,
+                node_id=node_id,
+                alarm_type=EnhancedAlarmType.R_LOS,
+                severity=AlarmSeverity.CRITICAL,
+                cause=f"{scenario.root_cause} on link {failed_edge[0]}-{failed_edge[1]}",
+                scenario_id=scenario.scenario_id,
+                edge=failed_edge,
+                is_primary=True,
+                fiber_direction=direction,
+                span_id=span.span_id if span else None
+            )
+            generated_alarms.append(alarm)
+            print(f"Primary Alarm: {node_id} -> R_LOS")
+
+        # Source node of each affected service gets ODUk_PM_AIS + ODUk_PM_SSF
+        for service in affected_services:
+            source_node = service.source
+            for alarm_type in scenario.derivative_alarms:
+                alarm = EnhancedAlarmEvent(
+                    timestamp=time.time() + 0.3,
+                    node_id=source_node,
+                    alarm_type=alarm_type,
+                    severity=self._get_alarm_severity(alarm_type),
+                    cause=f"Derivative alarm from {scenario.root_cause} on service {service.service_id}",
+                    scenario_id=scenario.scenario_id,
+                    service_id=service.service_id,
+                    edge=failed_edge,
+                    is_primary=False,
+                    propagation_level=1
+                )
+                generated_alarms.append(alarm)
+                print(f"Derivative Alarm: {source_node} -> {alarm_type.value}")
+
             service.status = "FAILED"
 
         return generated_alarms
@@ -853,70 +930,144 @@ class EnhancedAlarmPropagator:
 
         return generated_alarms
 
+    def _get_downstream_ais_alarms(self, propagation_level: int,
+                                    scenario: FaultScenario) -> List[EnhancedAlarmType]:
+        """Get downstream AIS alarm types based on propagation distance from fault.
+
+        Level 1 (immediate neighbor): OMS layer alarm
+        Level 2: OCH and OTU layer alarms
+        Level 3+: OTU layer AIS persists downstream
+        """
+        if propagation_level == 1:
+            return [EnhancedAlarmType.OMS_LOS_P]
+        elif propagation_level == 2:
+            return [EnhancedAlarmType.OCH_LOS_P, EnhancedAlarmType.OTUk_AIS]
+        else:
+            return [EnhancedAlarmType.OTUk_AIS]
+
+    def _get_upstream_bdi_alarms(self, propagation_level: int,
+                                  scenario: FaultScenario) -> List[EnhancedAlarmType]:
+        """Get upstream BDI alarm types based on propagation distance from fault.
+
+        BDI propagates from the fault detection point back toward the source.
+        """
+        return [EnhancedAlarmType.OTUk_BDI]
+
     def _propagate_service_fault(self, scenario: FaultScenario, service,
                                  failed_edge: Tuple[str, str],
                                  network_graph: nx.Graph) -> List[EnhancedAlarmEvent]:
-        """Propagate fault through service path"""
+        """Bidirectional fault propagation through service path.
+
+        Downstream AIS chain: fault point → destination, escalating layer by layer
+        Upstream BDI chain: fault point → source, backward defect indication
+        """
         service_alarms = []
 
-        # Find failure point in service path
         failure_point = service.get_failure_point(failed_edge)
         if not failure_point:
             return service_alarms
 
-        # Get upstream and downstream slices
         upstream_nodes = service.get_upstream_slice(failure_point)
         downstream_nodes = service.get_downstream_slice(failure_point)
 
         print(f"Service {service.service_id} - Upstream: {upstream_nodes}, Downstream: {downstream_nodes}")
 
-        # Generate downstream alarms (AIS propagation)
+        # === Downstream AIS propagation ===
         for i, node in enumerate(downstream_nodes):
-            alarm_type = EnhancedAlarmType.OMS_LOS_P if i == 0 else EnhancedAlarmType.OCH_LOS_P
+            level = i + 1
+            alarm_types = self._get_downstream_ais_alarms(level, scenario)
 
-            alarm = EnhancedAlarmEvent(
-                timestamp=time.time() + (i + 1) * 0.1,
-                node_id=node,
-                alarm_type=alarm_type,
-                severity=AlarmSeverity.MAJOR,
-                cause=f"Downstream AIS propagation from {scenario.root_cause}",
-                scenario_id=scenario.scenario_id,
-                service_id=service.service_id,
-                edge=failed_edge,
-                is_primary=False,
-                propagation_level=i + 1
-            )
-            service_alarms.append(alarm)
+            for alarm_type in alarm_types:
+                alarm = EnhancedAlarmEvent(
+                    timestamp=time.time() + level * 0.1,
+                    node_id=node,
+                    alarm_type=alarm_type,
+                    severity=self._get_alarm_severity(alarm_type),
+                    cause=f"Downstream AIS level {level} from {scenario.root_cause}",
+                    scenario_id=scenario.scenario_id,
+                    service_id=service.service_id,
+                    edge=failed_edge,
+                    is_primary=False,
+                    propagation_level=level
+                )
+                service_alarms.append(alarm)
+
+        # === Upstream BDI propagation ===
+        # BDI flows backward toward source; nearest upstream node first
+        for i, node in enumerate(reversed(upstream_nodes)):
+            level = i + 1
+            alarm_types = self._get_upstream_bdi_alarms(level, scenario)
+
+            for alarm_type in alarm_types:
+                alarm = EnhancedAlarmEvent(
+                    timestamp=time.time() + level * 0.1 + 0.5,
+                    node_id=node,
+                    alarm_type=alarm_type,
+                    severity=self._get_alarm_severity(alarm_type),
+                    cause=f"Upstream BDI level {level} from {scenario.root_cause}",
+                    scenario_id=scenario.scenario_id,
+                    service_id=service.service_id,
+                    edge=failed_edge,
+                    is_primary=False,
+                    propagation_level=level
+                )
+                service_alarms.append(alarm)
 
         return service_alarms
 
     def _propagate_node_fault(self, scenario: FaultScenario, service,
                              failed_node: str, network_graph: nx.Graph) -> List[EnhancedAlarmEvent]:
-        """Propagate node fault through service"""
+        """Bidirectional node fault propagation through service.
+
+        Downstream AIS chain from failed node toward destination.
+        Upstream BDI chain from failed node back toward source.
+        """
         service_alarms = []
 
-        # Find node position in service
         if failed_node not in service.path_sequence:
             return service_alarms
 
         node_index = service.path_sequence.index(failed_node)
+        upstream_nodes = service.path_sequence[:node_index]
+        downstream_nodes = service.path_sequence[node_index + 1:]
 
-        # Affect downstream services
-        for i, node in enumerate(service.path_sequence[node_index + 1:]):
-            alarm_type = EnhancedAlarmType.OCH_LOS_P
+        # === Downstream AIS propagation ===
+        for i, node in enumerate(downstream_nodes):
+            level = i + 1
+            alarm_types = self._get_downstream_ais_alarms(level, scenario)
 
-            alarm = EnhancedAlarmEvent(
-                timestamp=time.time() + (i + 1) * 0.1,
-                node_id=node,
-                alarm_type=alarm_type,
-                severity=AlarmSeverity.MAJOR,
-                cause=f"Service disruption from node failure at {failed_node}",
-                scenario_id=scenario.scenario_id,
-                service_id=service.service_id,
-                is_primary=False,
-                propagation_level=i + 1
-            )
-            service_alarms.append(alarm)
+            for alarm_type in alarm_types:
+                alarm = EnhancedAlarmEvent(
+                    timestamp=time.time() + level * 0.1,
+                    node_id=node,
+                    alarm_type=alarm_type,
+                    severity=self._get_alarm_severity(alarm_type),
+                    cause=f"Downstream AIS level {level} from node failure at {failed_node}",
+                    scenario_id=scenario.scenario_id,
+                    service_id=service.service_id,
+                    is_primary=False,
+                    propagation_level=level
+                )
+                service_alarms.append(alarm)
+
+        # === Upstream BDI propagation ===
+        for i, node in enumerate(reversed(upstream_nodes)):
+            level = i + 1
+            alarm_types = self._get_upstream_bdi_alarms(level, scenario)
+
+            for alarm_type in alarm_types:
+                alarm = EnhancedAlarmEvent(
+                    timestamp=time.time() + level * 0.1 + 0.5,
+                    node_id=node,
+                    alarm_type=alarm_type,
+                    severity=self._get_alarm_severity(alarm_type),
+                    cause=f"Upstream BDI level {level} from node failure at {failed_node}",
+                    scenario_id=scenario.scenario_id,
+                    service_id=service.service_id,
+                    is_primary=False,
+                    propagation_level=level
+                )
+                service_alarms.append(alarm)
 
         return service_alarms
 
@@ -925,7 +1076,7 @@ class EnhancedAlarmPropagator:
         critical_alarms = [
             EnhancedAlarmType.OTS_LOS, EnhancedAlarmType.OMS_LOS_P,
             EnhancedAlarmType.OCH_LOS_P, EnhancedAlarmType.BUS_ERR,
-            EnhancedAlarmType.DBMS_ERROR
+            EnhancedAlarmType.DBMS_ERROR, EnhancedAlarmType.R_LOS
         ]
 
         major_alarms = [
@@ -933,7 +1084,9 @@ class EnhancedAlarmPropagator:
             EnhancedAlarmType.OTS_PMI, EnhancedAlarmType.BEFFEC_EXC,
             EnhancedAlarmType.MUT_LOS, EnhancedAlarmType.LSR_WILL_DIE,
             EnhancedAlarmType.PUMP_OFFLINE, EnhancedAlarmType.SWDL_COMMIT_FAIL,
-            EnhancedAlarmType.NEID_CONFLICT
+            EnhancedAlarmType.NEID_CONFLICT,
+            EnhancedAlarmType.OTUk_AIS, EnhancedAlarmType.OTUk_BDI,
+            EnhancedAlarmType.ODUk_PM_AIS, EnhancedAlarmType.ODUk_PM_SSF
         ]
 
         if alarm_type in critical_alarms:

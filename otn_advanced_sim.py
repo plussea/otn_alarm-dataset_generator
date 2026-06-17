@@ -203,9 +203,9 @@ class OTNSimulationEngine:
             # Physical Layer
             "S01": FaultScenario(
                 "S01", "Fiber Cut", "Physical fiber cable breakage",
-                ["OTS_LOS", "R_LOS"],
-                ["OTUk_AIS", "ODUk_PM_AIS", "ODUk_PM_SSF"],
-                ["OTS_BDI", "OTUk_BDI", "ODUk_PM_BDI"]
+                ["R_LOS"],
+                ["ODUk_PM_AIS", "ODUk_PM_SSF"],
+                []
             ),
             "S02": FaultScenario(
                 "S02", "Line Attenuation High", "Excessive fiber attenuation",
@@ -708,6 +708,11 @@ class OTNSimulationEngine:
         if element_id in self.resource_map:
             affected_services = self.resource_map[element_id]
 
+        # S01: Fiber cut - special handling
+        if scenario_id == "S01":
+            self._inject_fiber_cut(element_id, affected_services, fault_time)
+            return
+
         # Propagate fault for each affected service
         for service_id in affected_services:
             if service_id not in self.services:
@@ -744,6 +749,90 @@ class OTNSimulationEngine:
             )
 
             # Update service state
+            service.state = "DOWN"
+
+    def _inject_fiber_cut(self, element_id: str, affected_services: set, fault_time: datetime):
+        """S01: Fiber cut - R_LOS on fault point(s), ODUk_PM_AIS + ODUk_PM_SSF on each service source node.
+        No downstream AIS chain, no upstream BDI chain.
+        """
+        # Determine nodes to generate R_LOS on
+        rlos_nodes = set()
+
+        if element_id in self.links:
+            # Link fault: both endpoints report R_LOS
+            link = self.links[element_id]
+            rlos_nodes.update([link.source_node, link.dest_node])
+        else:
+            # Node fault: fault node + per-service adjacent node
+            rlos_nodes.add(element_id)
+            for service_id in affected_services:
+                if service_id not in self.services:
+                    continue
+                service = self.services[service_id]
+                if element_id not in service.path_nodes:
+                    continue
+
+                idx = service.path_nodes.index(element_id)
+                if idx == len(service.path_nodes) - 1:
+                    # At destination end: upstream neighbor
+                    other = service.path_nodes[idx - 1]
+                else:
+                    # Not at end: downstream neighbor
+                    other = service.path_nodes[idx + 1]
+                rlos_nodes.add(other)
+
+        # R_LOS on each determined node
+        for node_id in rlos_nodes:
+            ne_id = self._get_ne_id(node_id)
+            location = self._generate_location_info(node_id, "R_LOS")
+            level = self._severity_to_chinese(ALARM_DEFINITIONS["R_LOS"]["severity"])
+
+            alarm = Alarm(
+                level=level,
+                alarm_id=self.alarm_counter,
+                name="R_LOS",
+                source=ne_id,
+                location=location,
+                latest_time=fault_time.strftime("%Y/%m/%d %H:%M"),
+                service_id="",
+                port_id="N/A",
+                alarm_type=AlarmType.ROOT_CAUSE,
+                direction=Direction.RECEIVE,
+                timestamp=fault_time,
+                logic_explanation="Fiber cut detected: Receiver Loss of Signal"
+            )
+            self.alarms.append(alarm)
+            self.alarm_counter += 1
+
+        # ODUk_PM_AIS + ODUk_PM_SSF on each affected service's source node
+        for service_id in affected_services:
+            if service_id not in self.services:
+                continue
+            service = self.services[service_id]
+            source_node = service.source_node
+
+            for alarm_code in ["ODUk_PM_AIS", "ODUk_PM_SSF"]:
+                ne_id = self._get_ne_id(source_node)
+                location = self._generate_location_info(source_node, alarm_code)
+                level = self._severity_to_chinese(ALARM_DEFINITIONS[alarm_code]["severity"])
+
+                alarm = Alarm(
+                    level=level,
+                    alarm_id=self.alarm_counter,
+                    name=alarm_code,
+                    source=ne_id,
+                    location=location,
+                    latest_time=fault_time.strftime("%Y/%m/%d %H:%M"),
+                    service_id=service_id,
+                    port_id="N/A",
+                    alarm_type=AlarmType.DERIVED,
+                    direction=Direction.RECEIVE,
+                    timestamp=fault_time,
+                    logic_explanation="Service source detects path monitoring failure due to fiber cut"
+                )
+                self.alarms.append(alarm)
+                self.alarm_counter += 1
+
             service.state = "DOWN"
 
     def _generate_primary_alarms(self, element_id: str, scenario: FaultScenario,
@@ -1064,20 +1153,28 @@ def run_auto_mode():
     st.sidebar.subheader("3. Fault Injection")
 
     if engine.nodes:
-        # Select target
-        target_elements = []
-        target_elements.extend(list(engine.nodes.keys()))
-        target_elements.extend(list(engine.links.keys()))
+        # Link-based scenarios: S01(fiber cut), S02, S03, S06
+        LINK_SCENARIOS = {"S01", "S02", "S03", "S06"}
 
-        target_element = st.sidebar.selectbox("Select Target Element", target_elements)
-
-        # Select scenario
+        # Select scenario first
         scenario_options = [(f"{sid}: {scenario.name}", sid) for sid, scenario in engine.fault_scenarios.items()]
         selected_scenario = st.sidebar.selectbox(
             "Select Fault Scenario",
             options=[sid for _, sid in scenario_options],
             format_func=lambda x: next(name for name, sid in scenario_options if sid == x)
         )
+
+        # Filter targets based on scenario type
+        if selected_scenario in LINK_SCENARIOS:
+            target_elements = list(engine.links.keys())
+            target_label = "Select Target Link"
+            if not target_elements:
+                st.sidebar.error("No links available in the network")
+        else:
+            target_elements = list(engine.nodes.keys())
+            target_label = "Select Target Node"
+
+        target_element = st.sidebar.selectbox(target_label, target_elements)
 
         col1, col2 = st.sidebar.columns(2)
         with col1:
