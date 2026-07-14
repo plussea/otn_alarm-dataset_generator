@@ -77,9 +77,9 @@ ALARM_DEFINITIONS = {
     "OTUk_AIS": {"name": "OTUk_AIS", "severity": AlarmSeverity.MAJOR, "layer": "OTU", "desc": "Alarm Indication Signal"},
     "OTUk_BDI": {"name": "OTUk_BDI", "severity": AlarmSeverity.MAJOR, "layer": "OTU", "desc": "Backward Defect Indication"},
     "OTUk_LOF": {"name": "OTUk_LOF", "severity": AlarmSeverity.CRITICAL, "layer": "OTU", "desc": "Loss of Frame"},
-    "ODUk_PM_AIS": {"name": "ODUk_PM_AIS", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Path Monitoring AIS"},
+    "ODU0_PM_AIS": {"name": "ODU0_PM_AIS", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Path Monitoring AIS"},
     "ODUk_PM_BDI": {"name": "ODUk_PM_BDI", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Path Monitoring BDI"},
-    "ODUk_PM_SSF": {"name": "ODUk_PM_SSF", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Server Signal Failure"},
+    "ODU0_PM_SSF": {"name": "ODU0_PM_SSF", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Server Signal Failure"},
     "OCH_OCI": {"name": "OCH_OCI", "severity": AlarmSeverity.MAJOR, "layer": "OCH", "desc": "Open Connection Indication"},
     "LASER_SHUT": {"name": "LASER_SHUT", "severity": AlarmSeverity.CRITICAL, "layer": "Physical", "desc": "Laser Shutdown"},
     "OA_LOW_GAIN": {"name": "OA_LOW_GAIN", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Amplifier Low Gain"},
@@ -204,7 +204,7 @@ class OTNSimulationEngine:
             "S01": FaultScenario(
                 "S01", "Fiber Cut", "Physical fiber cable breakage",
                 ["R_LOS"],
-                ["ODUk_PM_AIS", "ODUk_PM_SSF"],
+                ["ODU0_PM_AIS", "ODU0_PM_SSF"],
                 []
             ),
             "S02": FaultScenario(
@@ -752,7 +752,7 @@ class OTNSimulationEngine:
             service.state = "DOWN"
 
     def _inject_fiber_cut(self, element_id: str, affected_services: set, fault_time: datetime):
-        """S01: Fiber cut - R_LOS on fault point(s), ODUk_PM_AIS + ODUk_PM_SSF on each service source node.
+        """S01: Fiber cut - R_LOS on fault point(s), ODU0_PM_AIS + ODU0_PM_SSF on each service source node.
         No downstream AIS chain, no upstream BDI chain.
         """
         # Determine nodes to generate R_LOS on
@@ -804,14 +804,14 @@ class OTNSimulationEngine:
             self.alarms.append(alarm)
             self.alarm_counter += 1
 
-        # ODUk_PM_AIS + ODUk_PM_SSF on each affected service's source node
+        # ODU0_PM_AIS + ODU0_PM_SSF on each affected service's source node
         for service_id in affected_services:
             if service_id not in self.services:
                 continue
             service = self.services[service_id]
             source_node = service.source_node
 
-            for alarm_code in ["ODUk_PM_AIS", "ODUk_PM_SSF"]:
+            for alarm_code in ["ODU0_PM_AIS", "ODU0_PM_SSF"]:
                 ne_id = self._get_ne_id(source_node)
                 location = self._generate_location_info(source_node, alarm_code)
                 level = self._severity_to_chinese(ALARM_DEFINITIONS[alarm_code]["severity"])
@@ -1220,7 +1220,7 @@ def run_auto_mode():
                     node_colors.append('red')
                     node_info[node_id] = "🔴 Fault Source"
                 # Check if downstream (AIS)
-                elif any(a.name in ['ODUk_PM_AIS', 'OTUk_AIS', 'ODUk_PM_SSF'] for a in node_alarms):
+                elif any(a.name in ['ODU0_PM_AIS', 'OTUk_AIS', 'ODU0_PM_SSF'] for a in node_alarms):
                     node_colors.append('orange')
                     node_info[node_id] = "🟠 Downstream (AIS)"
                 # Check if upstream (BDI)

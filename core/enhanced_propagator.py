@@ -65,8 +65,8 @@ class EnhancedAlarmType(Enum):
     TPN_MISMATCH = "TPN_MISMATCH"    # 6434 - Tributary Port Number Mismatch
     OSUFLEX_LOFLOM = "OSUFLEX_LOFLOM"  # 6072 - OSUflex Loss of Frame/Loss of Multi-frame
     OSUFLEX_PM_AIS = "OSUFLEX_PM_AIS"  # 6075 - OSUflex Path Monitoring AIS
-    ODUk_PM_AIS = "ODUk_PM_AIS"        # 6070 - ODUk Path Monitoring AIS
-    ODUk_PM_SSF = "ODUk_PM_SSF"        # 6071 - ODUk Path Monitoring Server Signal Fail
+    ODU0_PM_AIS = "ODU0_PM_AIS"        # 13060 - ODUk Path Monitoring AIS
+    ODU0_PM_SSF = "ODU0_PM_SSF"        # 13062 - ODUk Path Monitoring Server Signal Fail
     ETHOAM_SELF_LOOP = "ETHOAM_SELF_LOOP"  # 5456
     FLOW_OVER = "FLOW_OVER"          # 5493 - Flow Over
     PORT_EXC_TRAFFIC = "PORT_EXC_TRAFFIC"  # 6181
@@ -75,7 +75,7 @@ class EnhancedAlarmType(Enum):
     LTI = "LTI"                      # 5701 - Loss of Time Information
     R_SLIP = "R_SLIP"                # 8802 - Receiver Slip
     R_OOF = "R_OOF"                  # 8250 - Receiver Out of Frame
-    R_LOS = "R_LOS"                  # 8201 - Receiver Loss of Signal
+    R_LOS = "R_LOS"                  # 1 - Receiver Loss of Signal
     OTUk_LOF = "OTUk_LOF"            # 8501 - OTUk Loss of Frame
     OTUk_AIS = "OTUk_AIS"            # 8502 - OTUk Alarm Indication Signal
     OTUk_BDI = "OTUk_BDI"            # 8503 - OTUk Backward Defect Indication
@@ -204,8 +204,8 @@ class EnhancedAlarmEvent:
             "TPN_MISMATCH": "6434",
             "OSUFLEX_LOFLOM": "6072",
             "OSUFLEX_PM_AIS": "6075",
-            "ODUk_PM_AIS": "6070",
-            "ODUk_PM_SSF": "6071",
+            "ODU0_PM_AIS": "13060",
+            "ODU0_PM_SSF": "13062",
             "ETHOAM_SELF_LOOP": "5456",
             "FLOW_OVER": "5493",
             "PORT_EXC_TRAFFIC": "6181",
@@ -214,7 +214,7 @@ class EnhancedAlarmEvent:
             "LTI": "5701",
             "R_SLIP": "8802",
             "R_OOF": "8250",
-            "R_LOS": "8201",
+            "R_LOS": "1",
             "OTUk_LOF": "8501",
             "OTUk_AIS": "8502",
             "OTUk_BDI": "8503",
@@ -257,8 +257,8 @@ class EnhancedAlarmPropagator:
             name="Fiber Cut",
             root_cause="Sever physical fiber cable between Site A and Site B",
             primary_alarms=[EnhancedAlarmType.R_LOS, EnhancedAlarmType.R_LOS],
-            derivative_alarms=[EnhancedAlarmType.ODUk_PM_AIS, EnhancedAlarmType.ODUk_PM_SSF],
-            logic_rule="Fiber cut causes R_LOS on both adjacent nodes. Source node detects ODUk_PM_AIS and ODUk_PM_SSF. No downstream propagation."
+            derivative_alarms=[EnhancedAlarmType.ODU0_PM_AIS, EnhancedAlarmType.ODU0_PM_SSF],
+            logic_rule="Fiber cut causes R_LOS on both adjacent nodes. Source node detects ODU0_PM_AIS and ODU0_PM_SSF. No downstream propagation."
         )
 
         # S02: Line Attenuation High
@@ -691,7 +691,7 @@ class EnhancedAlarmPropagator:
     def _simulate_fiber_cut(self, scenario: FaultScenario, failed_edge: Tuple[str, str],
                             service_manager: ServiceManager) -> List[EnhancedAlarmEvent]:
         """S01: Fiber cut simulation.
-        R_LOS on both adjacent nodes, ODUk_PM_AIS + ODUk_PM_SSF on each affected service's source node.
+        R_LOS on both adjacent nodes, ODU0_PM_AIS + ODU0_PM_SSF on each affected service's source node.
         No downstream AIS chain, no upstream BDI chain.
         """
         generated_alarms = []
@@ -727,7 +727,7 @@ class EnhancedAlarmPropagator:
             generated_alarms.append(alarm)
             print(f"Primary Alarm: {node_id} -> R_LOS")
 
-        # Source node of each affected service gets ODUk_PM_AIS + ODUk_PM_SSF
+        # Source node of each affected service gets ODU0_PM_AIS + ODU0_PM_SSF
         for service in affected_services:
             source_node = service.source
             for alarm_type in scenario.derivative_alarms:
@@ -1085,14 +1085,19 @@ class EnhancedAlarmPropagator:
             EnhancedAlarmType.MUT_LOS, EnhancedAlarmType.LSR_WILL_DIE,
             EnhancedAlarmType.PUMP_OFFLINE, EnhancedAlarmType.SWDL_COMMIT_FAIL,
             EnhancedAlarmType.NEID_CONFLICT,
-            EnhancedAlarmType.OTUk_AIS, EnhancedAlarmType.OTUk_BDI,
-            EnhancedAlarmType.ODUk_PM_AIS, EnhancedAlarmType.ODUk_PM_SSF
+            EnhancedAlarmType.OTUk_AIS, EnhancedAlarmType.OTUk_BDI
+        ]
+
+        warning_alarms = [
+            EnhancedAlarmType.ODU0_PM_AIS, EnhancedAlarmType.ODU0_PM_SSF
         ]
 
         if alarm_type in critical_alarms:
             return AlarmSeverity.CRITICAL
         elif alarm_type in major_alarms:
             return AlarmSeverity.MAJOR
+        elif alarm_type in warning_alarms:
+            return AlarmSeverity.WARNING
         else:
             return AlarmSeverity.MINOR
 
