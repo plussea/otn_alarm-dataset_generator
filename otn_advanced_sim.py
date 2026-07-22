@@ -8,25 +8,23 @@ import streamlit as st
 import pandas as pd
 import networkx as nx
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-from typing import Dict, List, Optional, Tuple, Set
-from dataclasses import dataclass, field
-from enum import Enum
+from typing import Dict, List
 import json
 from datetime import datetime
 import random
-import math
 
 # Manual config mode imports
-from ui.rack_visualizer import render_node_rack_selector, get_default_rack
+from ui.rack_visualizer import get_default_rack
 from ui.cable_config_dialog import render_cable_config, render_span_visualization
 from ui.lambda_assignment import render_lambda_assignment
 from ui.topology_io import export_manual_topology, save_topology_to_file
 from core.simulation_engine import OTNSimulationEngine as RealOTNSimulationEngine, SimulationRequest
 from core.topology_builders import ManualTopologyBuilder, AutoTopologyBuilder
-from core.alarm_adapter import LegacyAlarmAdapter
+from core.physical_twin import PhysicalTwin
 from generator.data_collector import DataCollector
-from generator.alarm_exporter import AlarmExporter
+from generator.intervention_executor import execute_intervention_plan
+from generator.truth_builder import build_step_dossier
+from config.config import GeneratorConfig
 
 # Configure Streamlit page
 st.set_page_config(
@@ -36,1324 +34,519 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Enums and Constants
-class NodeType(Enum):
-    ROADM = "ROADM"
-    OLA = "OLA"
-    OTM = "OTM"
 
-class LinkState(Enum):
-    UP = "UP"
-    DOWN = "DOWN"
+# ---------------------------------------------------------------------------
+# Auto Mode (core engine + intervention-plan injection)
+# ---------------------------------------------------------------------------
 
-class AlarmSeverity(Enum):
-    CRITICAL = "Critical"
-    MAJOR = "Major"
-    MINOR = "Minor"
-    WARNING = "Warning"
-
-class AlarmType(Enum):
-    ROOT_CAUSE = "Root Cause"
-    DERIVED = "Derived"
-
-class Direction(Enum):
-    TRANSMIT = "TX"
-    RECEIVE = "RX"
-    BOTH = "Both"
-
-# OTN Alarm Definitions
-ALARM_DEFINITIONS = {
-    # Physical Layer Alarms
-    "R_LOS": {"name": "R_LOS", "severity": AlarmSeverity.CRITICAL, "layer": "Physical", "desc": "Signal Loss"},
-    "R_LOF": {"name": "R_LOF", "severity": AlarmSeverity.CRITICAL, "layer": "Physical", "desc": "Loss of Frame"},
-    "B1_EXC": {"name": "B1_EXC", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "B1 Excessive Errors"},
-    "OTS_LOS": {"name": "OTS_LOS", "severity": AlarmSeverity.CRITICAL, "layer": "OTS", "desc": "OTS Signal Loss"},
-    "OTS_BDI": {"name": "OTS_BDI", "severity": AlarmSeverity.MAJOR, "layer": "OTS", "desc": "Backward Defect Indication"},
-    "IN_PWR_LOW": {"name": "IN_PWR_LOW", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Input Power Low"},
-    "IN_PWR_HIGH": {"name": "IN_PWR_HIGH", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Input Power High"},
-    "OUT_PWR_LOW": {"name": "OUT_PWR_LOW", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Output Power Low"},
-    "BEFFEC_EXC": {"name": "BEFFEC_EXC", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Pre-FEC BER Excessive"},
-    "OTUk_DEG": {"name": "OTUk_DEG", "severity": AlarmSeverity.MAJOR, "layer": "OTU", "desc": "OTUk Degraded"},
-    "OTUk_AIS": {"name": "OTUk_AIS", "severity": AlarmSeverity.MAJOR, "layer": "OTU", "desc": "Alarm Indication Signal"},
-    "OTUk_BDI": {"name": "OTUk_BDI", "severity": AlarmSeverity.MAJOR, "layer": "OTU", "desc": "Backward Defect Indication"},
-    "OTUk_LOF": {"name": "OTUk_LOF", "severity": AlarmSeverity.CRITICAL, "layer": "OTU", "desc": "Loss of Frame"},
-    "ODUk_PM_AIS": {"name": "ODUk_PM_AIS", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Path Monitoring AIS"},
-    "ODUk_PM_BDI": {"name": "ODUk_PM_BDI", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Path Monitoring BDI"},
-    "ODUk_PM_SSF": {"name": "ODUk_PM_SSF", "severity": AlarmSeverity.MAJOR, "layer": "ODU", "desc": "Server Signal Failure"},
-    "OCH_OCI": {"name": "OCH_OCI", "severity": AlarmSeverity.MAJOR, "layer": "OCH", "desc": "Open Connection Indication"},
-    "LASER_SHUT": {"name": "LASER_SHUT", "severity": AlarmSeverity.CRITICAL, "layer": "Physical", "desc": "Laser Shutdown"},
-    "OA_LOW_GAIN": {"name": "OA_LOW_GAIN", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Amplifier Low Gain"},
-    "OA_GAIN_NOT_ACHIEVED": {"name": "OA_GAIN_NOT_ACHIEVED", "severity": AlarmSeverity.MAJOR, "layer": "Physical", "desc": "Gain Not Achieved"},
-
-    # Equipment Alarms
-    "LSR_WILL_DIE": {"name": "LSR_WILL_DIE", "severity": AlarmSeverity.WARNING, "layer": "Equipment", "desc": "Laser Will Fail"},
-    "LSR_BCM_ALM": {"name": "LSR_BCM_ALM", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Laser Bias Current Alarm"},
-    "PUMP_OFFLINE": {"name": "PUMP_OFFLINE", "severity": AlarmSeverity.CRITICAL, "layer": "Equipment", "desc": "Pump Laser Offline"},
-    "LASER_MODULE_MISMATCH": {"name": "LASER_MODULE_MISMATCH", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Module Mismatch"},
-    "LASER_MOD_ERR": {"name": "LASER_MOD_ERR", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Module Error"},
-    "SPECTRA_ANALYSE_FAIL": {"name": "SPECTRA_ANALYSE_FAIL", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Spectrum Analysis Failed"},
-    "WAVE_ADD_ABN": {"name": "WAVE_ADD_ABN", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Wavelength Abnormal"},
-    "ALS_TRIGGERED": {"name": "ALS_TRIGGERED", "severity": AlarmSeverity.WARNING, "layer": "Equipment", "desc": "Auto Laser Shutdown"},
-    "ALC_ADJUST_FAIL": {"name": "ALC_ADJUST_FAIL", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "ALC Adjust Failed"},
-
-    # Protocol/Software Alarms
-    "BUS_ERR": {"name": "BUS_ERR", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Bus Error"},
-    "XCP_DEGRADE": {"name": "XCP_DEGRADE", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Cross-connect Degrade"},
-    "SWDL_COMMIT_FAIL": {"name": "SWDL_COMMIT_FAIL", "severity": AlarmSeverity.MAJOR, "layer": "Software", "desc": "Software Download Failed"},
-    "BIOS_STATUS": {"name": "BIOS_STATUS", "severity": AlarmSeverity.MINOR, "layer": "Software", "desc": "BIOS Status"},
-    "NEID_CONFLICT": {"name": "NEID_CONFLICT", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "NE ID Conflict"},
-    "DCN_SUBNET_MIXED_UP": {"name": "DCN_SUBNET_MIXED_UP", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "DCN Subnet Error"},
-    "TPN_MISMATCH": {"name": "TPN_MISMATCH", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "TPN Mismatch"},
-    "OSUFLEX_LOFLOM": {"name": "OSUFLEX_LOFLOM", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "OSUflex Loss of Frame"},
-    "FLOW_OVER": {"name": "FLOW_OVER", "severity": AlarmSeverity.WARNING, "layer": "Protocol", "desc": "Flow Overload"},
-    "PORT_EXC_TRAFFIC": {"name": "PORT_EXC_TRAFFIC", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "Excessive Traffic"},
-    "APS_FAIL": {"name": "APS_FAIL", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "APS Protocol Fail"},
-    "K1_K2_M": {"name": "K1_K2_M", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "K1/K2 Mismatch"},
-    "APS_INDI": {"name": "APS_INDI", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "APS Indication"},
-    "SHELF_WRONG_CONNECT": {"name": "SHELF_WRONG_CONNECT", "severity": AlarmSeverity.MAJOR, "layer": "Equipment", "desc": "Shelf Connection Error"},
-    "CLUSTER_SHELF_ISOLATE": {"name": "CLUSTER_SHELF_ISOLATE", "severity": AlarmSeverity.CRITICAL, "layer": "Equipment", "desc": "Cluster Isolated"},
-    "PTP_SYNC_LOS": {"name": "PTP_SYNC_LOS", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "PTP Sync Loss"},
-    "TIME_LOCK_FAIL": {"name": "TIME_LOCK_FAIL", "severity": AlarmSeverity.MAJOR, "layer": "Protocol", "desc": "Time Lock Failed"},
-    "DBMS_ERROR": {"name": "DBMS_ERROR", "severity": AlarmSeverity.CRITICAL, "layer": "Software", "desc": "Database Error"},
-    "DB_MEM_DIFF": {"name": "DB_MEM_DIFF", "severity": AlarmSeverity.MAJOR, "layer": "Software", "desc": "Database Memory Mismatch"},
-    "MUT_LOS": {"name": "MUT_LOS", "severity": AlarmSeverity.CRITICAL, "layer": "Equipment", "desc": "Mux Loss of Signal"},
-    "OTM_LOF": {"name": "OTM_LOF", "severity": AlarmSeverity.CRITICAL, "layer": "OTM", "desc": "OTM Loss of Frame"},
+TOPOLOGY_OPTIONS = {
+    "网状网络 (MESH)": "MESH",
+    "环形网络 (RING)": "RING",
+    "星型网络 (STAR)": "STAR",
+    "链式网络 (LINEAR)": "LINEAR",
 }
 
-# Data Structures
-@dataclass
-class Port:
-    port_id: str
-    port_type: str
-    node_id: str
-    state: LinkState = LinkState.UP
+MODE_OPTIONS = {
+    "normal · 单故障": "normal",
+    "multi_fault · 多故障并发": "multi_fault",
+    "intermittent · 间歇振荡": "intermittent",
+    "masked · 故障遮蔽": "masked",
+    "recovery · 故障恢复": "recovery",
+}
 
-@dataclass
-class Node:
-    node_id: str
-    node_type: NodeType
-    ports: List[Port] = field(default_factory=list)
+SEVERITY_ZH = {"CRITICAL": "紧急", "MAJOR": "重要", "MINOR": "次要", "WARNING": "提示"}
 
-    def add_port(self, port: Port):
-        self.ports.append(port)
 
-@dataclass
-class Link:
-    link_id: str
-    source_node: str
-    dest_node: str
-    source_port: str
-    dest_port: str
-    fiber_type: str = "G.652"
-    length: float = 80.0
-    state: LinkState = LinkState.UP
-
-@dataclass
-class ServicePath:
-    service_id: str
-    source_node: str
-    dest_node: str
-    path_nodes: List[str]
-    path_links: List[str]
-    state: str = "UP"
-
-@dataclass
-class Alarm:
-    # Unified alarm fields
-    level: str  # 级别: 紧急, 重要, 次要, 提示
-    alarm_id: int  # 告警ID: 数字ID
-    name: str  # 名称: 如 REM_SF, OTS_LOS等
-    source: str  # 告警源: 如 NE1, NE2等
-    location: str  # 定位信息: 如 1-subrack-1-G3D48-1(OTS)-O1:1
-    latest_time: str  # 最近发生时间: 格式 2024/01/15 10:30
-
-    # Internal fields for processing
-    service_id: str = ""
-    port_id: str = ""
-    node_id: str = ""  # Keep node_id for internal processing
-    alarm_type: AlarmType = AlarmType.DERIVED
-    direction: Direction = Direction.BOTH
-    logic_explanation: str = ""
-    suppressed: bool = False
-    timestamp: datetime = field(default_factory=datetime.now)
-
-@dataclass
-class FaultScenario:
-    scenario_id: str
-    name: str
-    description: str
-    primary_alarms: List[str]
-    derived_downstream: List[str]
-    derived_upstream: List[str]
-
-# Core Simulation Classes
-class OTNSimulationEngine:
-    def __init__(self):
-        self.nodes: Dict[str, Node] = {}
-        self.links: Dict[str, Link] = {}
-        self.services: Dict[str, ServicePath] = {}
-        self.resource_map: Dict[str, Set[str]] = {}  # Maps physical resource to service IDs
-        self.alarms: List[Alarm] = []
-        self.alarm_counter = 63600  # Starting alarm ID
-        self.fault_scenarios = self._init_fault_scenarios()
-
-    def _init_fault_scenarios(self) -> Dict[str, FaultScenario]:
-        """Initialize the 20 fault scenarios"""
-        return {
-            # Physical Layer
-            "S01": FaultScenario(
-                "S01", "Fiber Cut", "Physical fiber cable breakage",
-                ["OTS_LOS", "R_LOS"],
-                ["OTUk_AIS", "ODUk_PM_AIS", "ODUk_PM_SSF"],
-                ["OTS_BDI", "OTUk_BDI", "ODUk_PM_BDI"]
-            ),
-            "S02": FaultScenario(
-                "S02", "Line Attenuation High", "Excessive fiber attenuation",
-                ["IN_PWR_LOW"],
-                ["BEFFEC_EXC", "OTUk_DEG"],
-                []
-            ),
-            "S03": FaultScenario(
-                "S03", "Input Power Overload", "Excessive input optical power",
-                ["IN_PWR_HIGH"],
-                ["B1_EXC", "OTUk_LOF"],
-                []
-            ),
-            "S04": FaultScenario(
-                "S04", "Mux/Demux Failure", "WDM multiplexer failure",
-                ["MUT_LOS"],
-                ["OCH_OCI"],
-                []
-            ),
-            "S05": FaultScenario(
-                "S05", "Laser Aging", "Laser diode degradation",
-                ["LSR_WILL_DIE", "LSR_BCM_ALM"],
-                ["OUT_PWR_LOW"],
-                []
-            ),
-            "S06": FaultScenario(
-                "S06", "ALS Triggered", "Auto Laser Shutdown activated",
-                ["ALS_TRIGGERED"],
-                ["LASER_SHUT", "R_LOS"],
-                []
-            ),
-            "S07": FaultScenario(
-                "S07", "Pump Laser Failure", "Optical amplifier pump failure",
-                ["PUMP_OFFLINE"],
-                ["OA_LOW_GAIN"],
-                []
-            ),
-            "S08": FaultScenario(
-                "S08", "Optical Module Mismatch", "Incompatible optical module",
-                ["LASER_MODULE_MISMATCH"],
-                ["LASER_MOD_ERR"],
-                []
-            ),
-            "S09": FaultScenario(
-                "S09", "Spectrum Analysis Fail", "Wavelength analysis failure",
-                ["SPECTRA_ANALYSE_FAIL"],
-                ["WAVE_ADD_ABN"],
-                []
-            ),
-            "S10": FaultScenario(
-                "S10", "ALC Adjustment Fail", "Automatic Level Control failure",
-                ["ALC_ADJUST_FAIL"],
-                ["OA_GAIN_NOT_ACHIEVED"],
-                []
-            ),
-            # Electrical/Protocol Layer
-            "S11": FaultScenario(
-                "S11", "Backplane Bus Fail", "Internal communication failure",
-                ["BUS_ERR"],
-                ["XCP_DEGRADE"],
-                []
-            ),
-            "S12": FaultScenario(
-                "S12", "Upgrade Fail", "Software upgrade failure",
-                ["SWDL_COMMIT_FAIL"],
-                ["BIOS_STATUS"],
-                []
-            ),
-            "S13": FaultScenario(
-                "S13", "DCN Conflict", "Network element ID conflict",
-                ["NEID_CONFLICT"],
-                ["DCN_SUBNET_MIXED_UP"],
-                []
-            ),
-            "S14": FaultScenario(
-                "S14", "OSUflex Mismatch", "OSUflex configuration mismatch",
-                ["TPN_MISMATCH"],
-                ["OSUFLEX_LOFLOM", "OSUFLEX_PM_AIS"],
-                []
-            ),
-            "S15": FaultScenario(
-                "S15", "Broadcast Storm", "Excessive broadcast traffic",
-                ["FLOW_OVER"],
-                ["PORT_EXC_TRAFFIC"],
-                []
-            ),
-            "S16": FaultScenario(
-                "S16", "ALC Fail", "Amplifier control failure",
-                ["ALC_ADJUST_FAIL"],
-                ["OA_LOW_GAIN"],
-                []
-            ),
-            "S17": FaultScenario(
-                "S17", "APS Protocol Fail", "Automatic Protection Switching failure",
-                ["APS_FAIL"],
-                ["K1_K2_M", "APS_INDI"],
-                []
-            ),
-            "S18": FaultScenario(
-                "S18", "Cluster Isolation", "Shelf communication failure",
-                ["SHELF_WRONG_CONNECT"],
-                ["CLUSTER_SHELF_ISOLATE"],
-                []
-            ),
-            "S19": FaultScenario(
-                "S19", "PTP Sync Fail", "Precision Time Protocol failure",
-                ["PTP_SYNC_LOS"],
-                ["TIME_LOCK_FAIL"],
-                []
-            ),
-            "S20": FaultScenario(
-                "S20", "DB Corruption", "Database corruption",
-                ["DBMS_ERROR"],
-                ["DB_MEM_DIFF"],
-                []
-            ),
+def _init_auto_state():
+    """Initialize session state for auto mode."""
+    if "auto_state" not in st.session_state:
+        st.session_state.auto_state = {
+            "engine": None,
+            "twin": None,
+            "topology_ready": False,
+            "topology_desc": "",
+            "services_created": 0,
+            "events": [],
+            "roots": [],
+            "pattern": None,
+            "physical_state": None,
+            "dossier": None,
         }
 
-    def create_linear_topology(self, node_ids: List[str]) -> None:
-        """Create a linear chain topology"""
-        self.nodes.clear()
-        self.links.clear()
-        self.resource_map.clear()
 
-        # Create nodes
-        for i, node_id in enumerate(node_ids):
-            node_type = NodeType.ROADM if i in [0, len(node_ids)-1] else NodeType.OLA
-            node = Node(node_id=node_id, node_type=node_type)
-
-            # Add ports
-            if i > 0:
-                node.add_port(Port(f"{node_id}_W", "West", node_id))
-            if i < len(node_ids) - 1:
-                node.add_port(Port(f"{node_id}_E", "East", node_id))
-
-            self.nodes[node_id] = node
-
-        # Create links
-        for i in range(len(node_ids) - 1):
-            source = node_ids[i]
-            dest = node_ids[i+1]
-            link_id = f"{source}-{dest}"
-            link = Link(
-                link_id=link_id,
-                source_node=source,
-                dest_node=dest,
-                source_port=f"{source}_E",
-                dest_port=f"{dest}_W",
-                length=random.uniform(50, 120)
-            )
-            self.links[link_id] = link
-
-            # Update resource map
-            self.resource_map[link_id] = set()
-            self.resource_map[source] = set()
-            self.resource_map[dest] = set()
-
-    def create_ring_topology(self, node_ids: List[str]) -> None:
-        """Create a ring topology"""
-        self.create_linear_topology(node_ids)
-
-        # Add closing link
-        source = node_ids[-1]
-        dest = node_ids[0]
-        link_id = f"{source}-{dest}"
-        link = Link(
-            link_id=link_id,
-            source_node=source,
-            dest_node=dest,
-            source_port=f"{source}_E",
-            dest_port=f"{dest}_W",
-            length=random.uniform(50, 120)
-        )
-        self.links[link_id] = link
-        self.resource_map[link_id] = set()
-
-        # Add ports for ring connection
-        if not any(p.port_id.endswith("_E") for p in self.nodes[dest].ports):
-            self.nodes[dest].add_port(Port(f"{dest}_E", "East", dest))
-        if not any(p.port_id.endswith("_W") for p in self.nodes[source].ports):
-            self.nodes[source].add_port(Port(f"{source}_W", "West", source))
-
-    def create_mesh_topology(self, node_ids: List[str], connectivity_factor: float = 0.4) -> None:
-        """Create a mesh topology with configurable connectivity"""
-        self.nodes.clear()
-        self.links.clear()
-        self.resource_map.clear()
-
-        # Create nodes with more ports for mesh connectivity
-        for i, node_id in enumerate(node_ids):
-            # All nodes in mesh are ROADM for full connectivity
-            node = Node(node_id=node_id, node_type=NodeType.ROADM)
-
-            # Add multiple ports for mesh connectivity
-            num_ports = min(8, len(node_ids))  # Limit to 8 ports per node
-            for port_idx in range(num_ports):
-                node.add_port(Port(f"{node_id}_P{port_idx}", f"Port{port_idx}", node_id))
-
-            self.nodes[node_id] = node
-
-        # Create mesh links based on connectivity factor
-        # connectivity_factor: 0.1 = sparse, 0.5 = medium, 0.8 = dense
-        total_possible_links = len(node_ids) * (len(node_ids) - 1) // 2
-        target_links = int(total_possible_links * connectivity_factor)
-
-        # Use NetworkX to generate a connected random graph
-        G = nx.erdos_renyi_graph(len(node_ids), connectivity_factor)
-
-        # Ensure graph is connected
-        while not nx.is_connected(G):
-            G = nx.erdos_renyi_graph(len(node_ids), min(connectivity_factor + 0.1, 0.9))
-
-        # Create links based on graph edges
-        link_count = 0
-        for edge in G.edges():
-            source_idx, dest_idx = edge
-            source_node = node_ids[source_idx]
-            dest_node = node_ids[dest_idx]
-
-            # Find available ports
-            source_port = None
-            dest_port = None
-
-            for port in self.nodes[source_node].ports:
-                if not any(l.source_port == port.port_id for l in self.links.values()):
-                    source_port = port.port_id
-                    break
-
-            for port in self.nodes[dest_node].ports:
-                if not any(l.dest_port == port.port_id for l in self.links.values()):
-                    dest_port = port.port_id
-                    break
-
-            if source_port and dest_port:
-                link_id = f"{source_node}-{dest_node}"
-                link = Link(
-                    link_id=link_id,
-                    source_node=source_node,
-                    dest_node=dest_node,
-                    source_port=source_port,
-                    dest_port=dest_port,
-                    length=random.uniform(30, 150)
-                )
-                self.links[link_id] = link
-                self.resource_map[link_id] = set()
-                link_count += 1
-
-        # Initialize resource map for nodes
-        for node_id in node_ids:
-            self.resource_map[node_id] = set()
-
-    def create_long_service_path(self, service_id: str, coverage_percentage: float = 0.8) -> bool:
-        """Create a service with a long path covering 80%+ of network nodes"""
-        total_nodes = len(self.nodes)
-
-        # Calculate minimum nodes needed (80% of network)
-        min_nodes = max(3, int(total_nodes * coverage_percentage))
-
-        if total_nodes < 3:
-            return False
-
-        # Build NetworkX graph for path finding
-        G = nx.Graph()
-        for node_id in self.nodes:
-            G.add_node(node_id)
-        for link in self.links.values():
-            G.add_edge(link.source_node, link.dest_node, link_id=link.link_id)
-
-        best_path = []
-        best_coverage = 0
-
-        # Try multiple approaches to find the longest possible path
-        max_attempts = 200
-
-        for attempt in range(max_attempts):
-            # Method 1: Try all pairs of nodes to find longest path
-            if attempt < max_attempts // 2:
-                nodes = list(G.nodes())
-                random.shuffle(nodes)
-
-                # Try different combinations of start/end nodes
-                for _ in range(5):
-                    if not nodes:
-                        break
-
-                    start_node = nodes.pop()
-                    for _ in range(min(10, len(nodes))):
-                        if not nodes:
-                            break
-
-                        end_node = random.choice(nodes)
-
-                        if start_node == end_node:
-                            continue
-
-                        try:
-                            # Try to find path
-                            path = nx.shortest_path(G, start_node, end_node)
-
-                            # Check if this path gives better coverage
-                            coverage = len(path) / total_nodes
-
-                            if len(path) > len(best_path) or (len(path) == len(best_path) and coverage > best_coverage):
-                                best_path = path
-                                best_coverage = coverage
-
-                                # Stop if we achieved 80% coverage
-                                if coverage >= coverage_percentage:
-                                    break
-
-                        except nx.NetworkXNoPath:
-                            continue
-
-                    if best_coverage >= coverage_percentage:
-                        break
-
-            # Method 2: Use heuristic approach - find long paths through high-degree nodes
-            else:
-                # Get node degrees
-                node_degrees = dict(G.degree())
-
-                # Sort nodes by degree (descending)
-                sorted_nodes = sorted(node_degrees.items(), key=lambda x: x[1], reverse=True)
-
-                # Try to build path through high-degree nodes
-                if len(sorted_nodes) >= 3:
-                    # Pick top 3 high-degree nodes as waypoints
-                    waypoints = [n for n, d in sorted_nodes[:3]]
-
-                    # Try different orders of waypoints
-                    for _ in range(10):
-                        random.shuffle(waypoints)
-
-                        # Build path through waypoints
-                        temp_path = []
-                        current_path = [waypoints[0]]
-
-                        for i in range(1, len(waypoints)):
-                            try:
-                                segment = nx.shortest_path(G, current_path[-1], waypoints[i])
-                                # Append segment (excluding first node to avoid duplication)
-                                current_path.extend(segment[1:])
-                            except nx.NetworkXNoPath:
-                                break
-
-                        # Extend by adding more nodes if possible
-                        if len(current_path) >= min_nodes:
-                            # Try to extend from both ends
-                            nodes_to_try = [n for n in G.nodes() if n not in current_path]
-
-                            for _ in range(10):
-                                if nodes_to_try:
-                                    # Try to extend from start
-                                    start_extend = random.choice(nodes_to_try)
-                                    try:
-                                        segment = nx.shortest_path(G, start_extend, current_path[0])
-                                        current_path = segment + current_path
-                                    except nx.NetworkXNoPath:
-                                        pass
-
-                                if nodes_to_try:
-                                    # Try to extend from end
-                                    end_extend = random.choice(nodes_to_try)
-                                    try:
-                                        segment = nx.shortest_path(G, current_path[-1], end_extend)
-                                        current_path.extend(segment[1:])
-                                    except nx.NetworkXNoPath:
-                                        pass
-
-                        coverage = len(current_path) / total_nodes
-
-                        if len(current_path) > len(best_path) or (len(current_path) == len(best_path) and coverage > best_coverage):
-                            best_path = current_path
-                            best_coverage = coverage
-
-                            if coverage >= coverage_percentage:
-                                break
-
-            # Early exit if we achieved good coverage
-            if best_coverage >= coverage_percentage:
-                break
-
-        # If still not enough coverage, try one more approach - use longest simple path algorithm
-        if best_coverage < coverage_percentage:
-            # Use a simple heuristic: start from random node, always move to unvisited neighbor
-            for start_node in G.nodes():
-                path = [start_node]
-                visited = {start_node}
-                current = start_node
-
-                # Greedy path extension
-                while True:
-                    neighbors = [n for n in G.neighbors(current) if n not in visited]
-
-                    if not neighbors:
-                        break
-
-                    # Choose neighbor with highest degree that hasn't been visited
-                    next_node = max(neighbors, key=lambda n: node_degrees[n])
-
-                    path.append(next_node)
-                    visited.add(next_node)
-                    current = next_node
-
-                coverage = len(path) / total_nodes
-
-                if len(path) > len(best_path) or (len(path) == len(best_path) and coverage > best_coverage):
-                    best_path = path
-                    best_coverage = coverage
-
-                    if coverage >= coverage_percentage:
-                        break
-
-        if len(best_path) < 3:  # Minimum 3 nodes for a meaningful path
-            return False
-
-        # Get links for the path
-        path_links = []
-        for i in range(len(best_path) - 1):
-            for link in self.links.values():
-                if (link.source_node == best_path[i] and link.dest_node == best_path[i+1]) or \
-                   (link.dest_node == best_path[i] and link.source_node == best_path[i+1]):
-                    path_links.append(link.link_id)
-                    break
-
-        service = ServicePath(
-            service_id=service_id,
-            source_node=best_path[0],
-            dest_node=best_path[-1],
-            path_nodes=best_path,
-            path_links=path_links
-        )
-        self.services[service_id] = service
-
-        # Update resource map
-        for node in best_path:
-            self.resource_map[node].add(service_id)
-
-        for link in path_links:
-            self.resource_map[link].add(service_id)
-
-        return True
-
-    def create_service(self, service_id: str, source_node: str, dest_node: str) -> None:
-        """Create a service path between two nodes"""
-        # Find shortest path using NetworkX
-        G = nx.Graph()
-        for node_id in self.nodes:
-            G.add_node(node_id)
-        for link in self.links.values():
-            G.add_edge(link.source_node, link.dest_node, link_id=link.link_id)
-
-        try:
-            path_nodes = nx.shortest_path(G, source_node, dest_node)
-            path_links = []
-
-            # Get links for the path
-            for i in range(len(path_nodes) - 1):
-                for link in self.links.values():
-                    if (link.source_node == path_nodes[i] and link.dest_node == path_nodes[i+1]) or \
-                       (link.dest_node == path_nodes[i] and link.source_node == path_nodes[i+1]):
-                        path_links.append(link.link_id)
-                        break
-
-            service = ServicePath(
-                service_id=service_id,
-                source_node=source_node,
-                dest_node=dest_node,
-                path_nodes=path_nodes,
-                path_links=path_links
-            )
-            self.services[service_id] = service
-
-            # Update resource map
-            for node in path_nodes:
-                if node not in self.resource_map:
-                    self.resource_map[node] = set()
-                self.resource_map[node].add(service_id)
-
-            for link in path_links:
-                self.resource_map[link].add(service_id)
-
-        except nx.NetworkXNoPath:
-            st.error(f"No path found between {source_node} and {dest_node}")
-
-    def inject_fault(self, element_id: str, scenario_id: str) -> None:
-        """Inject fault and propagate alarms"""
-        if scenario_id not in self.fault_scenarios:
-            st.error(f"Invalid scenario: {scenario_id}")
-            return
-
-        scenario = self.fault_scenarios[scenario_id]
-        fault_time = datetime.now()
-
-        # Clear previous alarms
-        self.alarms.clear()
-
-        # Determine affected services
-        affected_services = set()
-        if element_id in self.resource_map:
-            affected_services = self.resource_map[element_id]
-
-        # Propagate fault for each affected service
-        for service_id in affected_services:
-            if service_id not in self.services:
-                continue
-
-            service = self.services[service_id]
-
-            # Find break point in service path
-            break_index = -1
-            is_link_fault = element_id in service.path_links
-
-            if is_link_fault:
-                break_index = service.path_links.index(element_id)
-            else:
-                if element_id in service.path_nodes:
-                    break_index = service.path_nodes.index(element_id)
-
-            if break_index == -1:
-                continue
-
-            # Generate primary alarms at fault location
-            self._generate_primary_alarms(
-                element_id, scenario, service_id, fault_time, break_index, service
-            )
-
-            # Downstream propagation (AIS)
-            self._propagate_downstream(
-                service, break_index, scenario, service_id, fault_time
-            )
-
-            # Upstream propagation (BDI)
-            self._propagate_upstream(
-                service, break_index, scenario, service_id, fault_time
-            )
-
-            # Update service state
-            service.state = "DOWN"
-
-    def _generate_primary_alarms(self, element_id: str, scenario: FaultScenario,
-                                service_id: str, fault_time: datetime,
-                                break_index: int, service: ServicePath):
-        """Generate primary alarms at the fault location"""
-        for alarm_code in scenario.primary_alarms:
-            # Determine node and port for the alarm
-            if element_id in self.links:
-                link = self.links[element_id]
-                node_id = link.source_node
-                port_id = link.source_port
-            else:
-                node_id = element_id
-                port_id = "N/A"
-
-            # Convert node ID to NE format (NE1, NE2, etc.)
-            ne_id = self._get_ne_id(node_id)
-
-            # Generate location info
-            location = self._generate_location_info(node_id, alarm_code)
-
-            # Get level in Chinese
-            level = self._severity_to_chinese(ALARM_DEFINITIONS[alarm_code]["severity"])
-
-            alarm = Alarm(
-                level=level,
-                alarm_id=self.alarm_counter,
-                name=alarm_code,
-                source=ne_id,
-                location=location,
-                latest_time=fault_time.strftime("%Y/%m/%d %H:%M"),
-                service_id=service_id,
-                port_id=port_id,
-                alarm_type=AlarmType.ROOT_CAUSE,
-                direction=Direction.RECEIVE,
-                timestamp=fault_time,
-                logic_explanation=f"Primary alarm: {scenario.description} detected locally"
-            )
-            self.alarms.append(alarm)
-            self.alarm_counter += 1
-
-    def _propagate_downstream(self, service: ServicePath, break_index: int,
-                             scenario: FaultScenario, service_id: str, fault_time: datetime):
-        """Propagate AIS alarms downstream"""
-        if break_index >= len(service.path_nodes) - 1:
-            return
-
-        # Start from node after break
-        for i in range(break_index + 1, len(service.path_nodes)):
-            node_id = service.path_nodes[i]
-
-            for alarm_code in scenario.derived_downstream:
-                # Convert node ID to NE format
-                ne_id = self._get_ne_id(node_id)
-
-                # Generate location info
-                location = self._generate_location_info(node_id, alarm_code)
-
-                # Get level in Chinese
-                level = self._severity_to_chinese(ALARM_DEFINITIONS[alarm_code]["severity"])
-
-                alarm = Alarm(
-                    level=level,
-                    alarm_id=self.alarm_counter,
-                    name=alarm_code,
-                    source=ne_id,
-                    location=location,
-                    latest_time=fault_time.strftime("%Y/%m/%d %H:%M"),
-                    service_id=service_id,
-                    node_id=node_id,
-                    port_id="N/A",
-                    alarm_type=AlarmType.DERIVED,
-                    direction=Direction.RECEIVE,
-                    timestamp=fault_time,
-                    logic_explanation=f"Received AIS from upstream node {self._get_ne_id(service.path_nodes[i-1])}"
-                )
-                self.alarms.append(alarm)
-                self.alarm_counter += 1
-
-    def _propagate_upstream(self, service: ServicePath, break_index: int,
-                           scenario: FaultScenario, service_id: str, fault_time: datetime):
-        """Propagate BDI alarms upstream"""
-        if break_index <= 0:
-            return
-
-        # Iterate backwards from break point
-        for i in range(break_index - 1, -1, -1):
-            node_id = service.path_nodes[i]
-
-            for alarm_code in scenario.derived_upstream:
-                # Convert node ID to NE format
-                ne_id = self._get_ne_id(node_id)
-
-                # Generate location info
-                location = self._generate_location_info(node_id, alarm_code)
-
-                # Get level in Chinese
-                level = self._severity_to_chinese(ALARM_DEFINITIONS[alarm_code]["severity"])
-
-                alarm = Alarm(
-                    level=level,
-                    alarm_id=self.alarm_counter,
-                    name=alarm_code,
-                    source=ne_id,
-                    location=location,
-                    latest_time=fault_time.strftime("%Y/%m/%d %H:%M"),
-                    service_id=service_id,
-                    node_id=node_id,
-                    port_id="N/A",
-                    alarm_type=AlarmType.DERIVED,
-                    direction=Direction.TRANSMIT,
-                    timestamp=fault_time,
-                    logic_explanation=f"Sending BDI to report downstream failure to {self._get_ne_id(service.path_nodes[break_index])}"
-                )
-                self.alarms.append(alarm)
-                self.alarm_counter += 1
-
-    def _get_ne_id(self, node_id: str) -> str:
-        """Convert node ID to NE format (NE1, NE2, etc.)"""
-        # Create a mapping from node IDs to NE numbers
-        node_mapping = {}
-        nodes = sorted(self.nodes.keys())
-
-        for i, node in enumerate(nodes, 1):
-            node_mapping[node] = f"NE{i}"
-
-        return node_mapping.get(node_id, "NE1")
-
-    def _generate_location_info(self, node_id: str, alarm_code: str) -> str:
-        """Generate location information in format like '1-subrack-1-G3D48-1(OTS)-O1:1'"""
-        # Get node index
-        nodes = sorted(self.nodes.keys())
-        node_index = nodes.index(node_id) + 1
-
-        # Determine layer based on alarm code
-        layer = "OTS"  # Default layer
-        if "ODU" in alarm_code:
-            layer = "ODU"
-        elif "OTU" in alarm_code:
-            layer = "OTU"
-        elif "OCH" in alarm_code:
-            layer = "OCH"
-        elif "OMS" in alarm_code:
-            layer = "OMS"
-        elif "Client" in alarm_code:
-            layer = "Client"
-
-        # Generate port/board info
-        board_types = ["G3D48", "G3D24", "G3D12", "NQ2", "N16"]
-        board_type = board_types[node_index % len(board_types)]
-
-        # Generate slot and port numbers
-        slot = (node_index - 1) % 16 + 1
-        port = (node_index - 1) % 8 + 1
-
-        # Generate subrack info
-        subrack = (node_index - 1) // 16 + 1
-
-        # Construct location string
-        location = f"{subrack}-subrack-1-{board_type}-{slot}({layer})-O1:{port}"
-
-        return location
-
-    def _severity_to_chinese(self, severity: AlarmSeverity) -> str:
-        """Convert severity enum to Chinese text"""
-        mapping = {
-            AlarmSeverity.CRITICAL: "紧急",
-            AlarmSeverity.MAJOR: "重要",
-            AlarmSeverity.MINOR: "次要",
-            AlarmSeverity.WARNING: "提示"
-        }
-        return mapping.get(severity, "次要")
-
-    def clear_alarms(self):
-        """Clear all alarms and reset services"""
-        self.alarms.clear()
-        self.alarm_counter = 63600  # Reset alarm counter
-        for service in self.services.values():
-            service.state = "UP"
-
-# Streamlit UI - Auto Mode (Legacy, fully preserved)
-def run_auto_mode():
-    st.title("🔬 OTN Advanced Fault Simulation System")
-    st.markdown("*Advanced Propagation Algorithm based on Graph Theory and OTN Layer Hierarchy*")
-
-    # Initialize simulation engine
-    if 'engine' not in st.session_state:
-        st.session_state.engine = OTNSimulationEngine()
-        st.session_state.fault_injected = False
-
-    engine = st.session_state.engine
-
-    # Sidebar
-    st.sidebar.header("Simulation Controls")
-
-    # Topology Selection
-    st.sidebar.subheader("1. Network Topology")
-    topology_type = st.sidebar.selectbox("Select Topology", ["Linear Chain", "Ring", "Mesh"])
-    num_nodes = st.sidebar.slider("Number of Nodes", 6, 20, 10)
-
-    # Mesh-specific controls
-    connectivity_factor = 0.4
-    if topology_type == "Mesh":
-        connectivity_factor = st.sidebar.slider(
-            "Connectivity Factor",
-            min_value=0.2,
-            max_value=0.8,
-            value=0.4,
-            step=0.1,
-            help="0.2 = Sparse mesh, 0.4 = Medium mesh, 0.8 = Dense mesh"
-        )
-
-    if st.sidebar.button("Generate Topology"):
-        # Generate node IDs (A, B, C, ..., Z, AA, AB, ...)
-        node_ids = []
-        for i in range(num_nodes):
-            if i < 26:
-                node_ids.append(chr(65 + i))  # A-Z
-            else:
-                # Continue with AA, AB, AC...
-                first_char = chr(65 + (i - 26) // 26)
-                second_char = chr(65 + (i - 26) % 26)
-                node_ids.append(first_char + second_char)
-
-        if topology_type == "Linear Chain":
-            engine.create_linear_topology(node_ids)
-        elif topology_type == "Ring":
-            engine.create_ring_topology(node_ids)
-        else:  # Mesh
-            engine.create_mesh_topology(node_ids, connectivity_factor)
-
-        # Clear services and create new ones
-        engine.services.clear()
-        engine.clear_alarms()
-        st.session_state.fault_injected = False
-
-        st.sidebar.success(f"Created {topology_type} with {num_nodes} nodes")
-        st.rerun()
-
-    # Service Configuration
-    st.sidebar.subheader("2. Service Configuration")
-
-    if engine.nodes:
-        # Service type selection
-        service_type = st.sidebar.radio(
-            "Service Type",
-            ["Random Services", "Long Path Service", "Custom End-to-End"],
-            help="Choose how to create services"
-        )
-
-        if service_type == "Random Services":
-            num_services = st.sidebar.slider(
-                "Number of Services",
-                min_value=1,
-                max_value=10,
-                value=min(5, len(engine.nodes) // 2)
-            )
-
-            if st.sidebar.button("Create Random Services"):
-                engine.services.clear()
-                for i in range(num_services):
-                    service_id = f"Service_{i+1}"
-                    # Select random source and destination
-                    nodes = list(engine.nodes.keys())
-                    source = random.choice(nodes)
-                    dest = random.choice([n for n in nodes if n != source])
-                    engine.create_service(service_id, source, dest)
-
-                st.sidebar.success(f"Created {num_services} random services")
-                st.rerun()
-
-        elif service_type == "Long Path Service":
-            coverage_percentage = st.sidebar.slider(
-                "Network Coverage",
-                min_value=0.5,
-                max_value=0.95,
-                value=0.8,
-                step=0.05,
-                help="Percentage of network nodes the service will traverse"
-            )
-
-            # Show calculated node count
-            expected_nodes = int(len(engine.nodes) * coverage_percentage)
-            st.sidebar.info(f"Will traverse ~{expected_nodes} nodes")
-
-            if st.sidebar.button("Create Long Path Service"):
-                service_id = "LongPath_Service"
-                success = engine.create_long_service_path(service_id, coverage_percentage)
-
-                if success:
-                    service = engine.services[service_id]
-                    actual_coverage = len(service.path_nodes) / len(engine.nodes)
-                    st.sidebar.success(
-                        f"Created service with {len(service.path_nodes)} nodes ({actual_coverage:.1%} coverage)"
-                    )
-                else:
-                    st.sidebar.error(
-                        f"Failed to create service. Need at least 3 nodes in the network."
-                    )
-                st.rerun()
-
-        else:  # Custom End-to-End
-            nodes = list(engine.nodes.keys())
-            source_node = st.sidebar.selectbox("Source Node", nodes)
-            dest_node = st.sidebar.selectbox(
-                "Destination Node",
-                [n for n in nodes if n != source_node]
-            )
-
-            if st.sidebar.button("Create Custom Service"):
-                service_id = f"Custom_{source_node}_to_{dest_node}"
-                engine.create_service(service_id, source_node, dest_node)
-                st.sidebar.success(f"Created service from {source_node} to {dest_node}")
-                st.rerun()
-
-    # Fault Injection
-    st.sidebar.subheader("3. Fault Injection")
-
-    if engine.nodes:
-        # Select target
-        target_elements = []
-        target_elements.extend(list(engine.nodes.keys()))
-        target_elements.extend(list(engine.links.keys()))
-
-        target_element = st.sidebar.selectbox("Select Target Element", target_elements)
-
-        # Select scenario
-        scenario_options = [(f"{sid}: {scenario.name}", sid) for sid, scenario in engine.fault_scenarios.items()]
-        selected_scenario = st.sidebar.selectbox(
-            "Select Fault Scenario",
-            options=[sid for _, sid in scenario_options],
-            format_func=lambda x: next(name for name, sid in scenario_options if sid == x)
-        )
-
-        col1, col2 = st.sidebar.columns(2)
-        with col1:
-            if st.button("Run Simulation", type="primary"):
-                engine.inject_fault(target_element, selected_scenario)
-                st.session_state.fault_injected = True
-                st.rerun()
-
-        with col2:
-            if st.button("Clear Alarms"):
-                engine.clear_alarms()
-                st.session_state.fault_injected = False
-                st.rerun()
-
-    # Main Dashboard
-    if not engine.nodes:
-        st.info("Please generate a network topology to begin simulation")
-        return
-
-    # Network Topology Visualization
-    st.header("Network Topology")
-
-    # Create graph for visualization
-    G = nx.Graph()
-    for node_id in engine.nodes:
-        G.add_node(node_id, type=engine.nodes[node_id].node_type.value)
-
-    for link in engine.links.values():
-        G.add_edge(link.source_node, link.dest_node, link_id=link.link_id)
-
-    # Determine node colors based on alarm status
-    node_colors = []
-    node_info = {}
-
-    for node_id in G.nodes():
-        if st.session_state.fault_injected:
-            # Check if node has alarms
-            node_alarms = [a for a in engine.alarms if a.node_id == node_id]
-
-            if node_alarms:
-                # Check if it's the fault source
-                if any(a.alarm_type == AlarmType.ROOT_CAUSE for a in node_alarms):
-                    node_colors.append('red')
-                    node_info[node_id] = "🔴 Fault Source"
-                # Check if downstream (AIS)
-                elif any(a.name in ['ODUk_PM_AIS', 'OTUk_AIS', 'ODUk_PM_SSF'] for a in node_alarms):
-                    node_colors.append('orange')
-                    node_info[node_id] = "🟠 Downstream (AIS)"
-                # Check if upstream (BDI)
-                elif any(a.name in ['ODUk_PM_BDI', 'OTUk_BDI', 'OTS_BDI'] for a in node_alarms):
-                    node_colors.append('yellow')
-                    node_info[node_id] = "🟡 Upstream (BDI)"
-                else:
-                    node_colors.append('lightcoral')
-                    node_info[node_id] = "⚠️ Other Alarm"
-            else:
-                node_colors.append('lightgreen')
-                node_info[node_id] = "✅ Normal"
+def _event_rows(events) -> List[Dict]:
+    """Flatten EnhancedAlarmEvent list into table rows."""
+    rows = []
+    for e in events:
+        rows.append({
+            "事件ID": e.event_id,
+            "类型": {"raise": "产生", "clear": "恢复", "duplicate": "重复"}.get(e.event_kind, e.event_kind),
+            "节点": e.node_id,
+            "告警名称": e.alarm_type.value,
+            "级别": SEVERITY_ZH.get(e.severity.value, e.severity.value),
+            "传播层级": e.propagation_level,
+            "主告警": "是" if e.is_primary else "",
+            "被抑制": "是" if e.suppressed_by else "",
+            "传播链": e.chain_id or "",
+            "父告警": e.parent_alarm_id or "",
+            "业务": e.service_id or "",
+            "时间偏移(分)": e.occur_offset_min,
+        })
+    return rows
+
+
+def _build_ui_plan(scenario_id, target_node, target_edge, intensity,
+                   mode, mode_params, nodes, edges, seed):
+    """Build an InterventionPlan from sidebar parameters.
+
+    Extra interventions (multi_fault secondaries, masked partner) are sampled
+    deterministically from the same seed so a run is reproducible.
+    """
+    from generator.intervention_sampler import Intervention, InterventionPlan
+    from generator.scenario_sampler import ScenarioSampler
+
+    sampler = ScenarioSampler(seed=seed)
+    random.seed(seed + 2)  # ScenarioSampler draws from the global RNG
+
+    primary = Intervention(scenario_id=scenario_id, target_node=target_node,
+                           target_edge=target_edge, intensity=intensity, role="primary")
+
+    if mode == "multi_fault":
+        interventions = [primary]
+        for _ in range(mode_params["fault_count"] - 1):
+            sid = sampler.sample_scenario()
+            tn, te = sampler.sample_failure_location(nodes, edges)
+            interventions.append(Intervention(scenario_id=sid, target_node=tn,
+                                              target_edge=te, intensity=intensity,
+                                              role="secondary"))
+        return InterventionPlan(mode=mode, interventions=interventions)
+
+    if mode == "masked":
+        sid2 = sampler.sample_scenario()
+        return InterventionPlan(mode=mode, interventions=[
+            Intervention(scenario_id=scenario_id, target_node=target_node,
+                         target_edge=target_edge, intensity=0.5, role="masked"),
+            Intervention(scenario_id=sid2, target_node=target_node,
+                         target_edge=target_edge, intensity=intensity, role="masking"),
+        ])
+
+    if mode == "intermittent":
+        return InterventionPlan(mode=mode, interventions=[primary],
+                                cycles=mode_params["cycles"])
+
+    if mode == "recovery":
+        return InterventionPlan(mode=mode, interventions=[primary], clear_at_end=True)
+
+    return InterventionPlan(mode="normal", interventions=[primary])
+
+
+def _render_topology_tab(state):
+    """Topology graph colored by alarm/physical status, plus service table."""
+    engine = state["engine"]
+    G = engine.current_network
+
+    # Node status from events: primary-alarm nodes red, other alarmed nodes orange
+    alarmed = {}
+    for e in state["events"]:
+        if e.event_kind == "clear":
+            continue
+        if e.is_primary:
+            alarmed[e.node_id] = "root"
         else:
-            node_colors.append('lightgreen')
-            node_info[node_id] = "✅ Normal"
+            alarmed.setdefault(e.node_id, "alarmed")
 
-    # Create visualization
-    # Use different layout for mesh topology
-    if len(engine.links) > len(engine.nodes) * 1.5:  # Likely a mesh
-        pos = nx.spring_layout(G, k=1/len(G.nodes())**0.5, iterations=50, seed=42)
-    else:
-        pos = nx.spring_layout(G, seed=42)
+    # Edge status from physical twin state
+    edge_status = {}
+    if state["physical_state"]:
+        for link in state["physical_state"]["links"]:
+            edge_status[(link["link_id"].split("-")[0], link["link_id"].split("-")[1])] = link["status"]
 
+    pos = nx.spring_layout(G, seed=42)
     fig = go.Figure()
 
-    # Add edges
-    for edge in G.edges():
-        x0, y0 = pos[edge[0]]
-        x1, y1 = pos[edge[1]]
+    for u, v in G.edges():
+        status = edge_status.get((str(u), str(v))) or edge_status.get((str(v), str(u)), "UP")
+        color = {"LOS": "red", "DEGRADED": "orange"}.get(status, "gray")
+        width = 4 if status != "UP" else 2
+        x0, y0 = pos[u]
+        x1, y1 = pos[v]
+        fig.add_trace(go.Scatter(x=[x0, x1, None], y=[y0, y1, None], mode="lines",
+                                 line=dict(color=color, width=width),
+                                 hoverinfo="none", showlegend=False))
 
-        # Check if edge has alarms
-        edge_id = None
-        for link in engine.links.values():
-            if (link.source_node == edge[0] and link.dest_node == edge[1]) or \
-               (link.dest_node == edge[0] and link.source_node == edge[1]):
-                edge_id = link.link_id
-                break
-
-        edge_color = 'gray'
-        edge_width = 2
-        if st.session_state.fault_injected and edge_id:
-            if any(a.service_id in engine.resource_map.get(edge_id, set()) for a in engine.alarms):
-                edge_color = 'red'
-                edge_width = 4
-
-        fig.add_trace(go.Scatter(
-            x=[x0, x1, None],
-            y=[y0, y1, None],
-            mode='lines',
-            line=dict(color=edge_color, width=edge_width),
-            hoverinfo='none',
-            showlegend=False
-        ))
-
-    # Add nodes
     for node_id in G.nodes():
         x, y = pos[node_id]
+        role = alarmed.get(str(node_id))
+        color = {"root": "red", "alarmed": "orange"}.get(role, "lightgreen")
+        node_type = G.nodes[node_id].get("node_type", "")
         fig.add_trace(go.Scatter(
-            x=[x],
-            y=[y],
-            mode='markers+text',
-            marker=dict(
-                size=40 if len(G.nodes()) > 15 else 50,  # Smaller nodes for large networks
-                color=node_colors[list(G.nodes()).index(node_id)],
-                line=dict(width=2, color='black')
-            ),
-            text=f"{node_id}" if len(G.nodes()) > 15 else f"{node_id}<br>{engine.nodes[node_id].node_type.value}",
-            textposition='middle center',
-            hovertext=f"{node_id}: {node_info[node_id]}",
-            hoverinfo='text',
-            showlegend=False
+            x=[x], y=[y], mode="markers+text",
+            marker=dict(size=40, color=color, line=dict(width=2, color="black")),
+            text=f"{node_id}<br>{node_type}", textposition="middle center",
+            hovertext=f"{node_id} ({node_type})", hoverinfo="text", showlegend=False
         ))
 
     fig.update_layout(
-        title=f"Network Topology ({topology_type} with {len(G.nodes())} nodes, {len(G.edges())} links)",
-        showlegend=False,
-        hovermode='closest',
-        margin=dict(b=0,l=0,r=0,t=40),
+        title=f"{state['topology_desc']}（{G.number_of_nodes()} 节点 / {G.number_of_edges()} 链路）",
+        showlegend=False, hovermode="closest",
+        margin=dict(b=0, l=0, r=0, t=40),
         xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
         yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-        height=500 if len(G.nodes()) > 15 else 400
+        height=450
     )
-
     st.plotly_chart(fig, use_container_width=True)
 
-    # Legend
-    if st.session_state.fault_injected:
-        col1, col2, col3, col4 = st.columns(4)
-        with col1:
-            st.markdown("🔴 **Fault Source** - Primary alarms")
-        with col2:
-            st.markdown("🟠 **Downstream (AIS)** - Receiving AIS")
-        with col3:
-            st.markdown("🟡 **Upstream (BDI)** - Sending BDI")
-        with col4:
-            st.markdown("✅ **Normal** - No alarms")
+    if state["events"]:
+        c1, c2, c3 = st.columns(3)
+        c1.markdown("🔴 **根因节点** — 主告警")
+        c2.markdown("🟠 **受影响节点/链路** — 衍生告警或劣化")
+        c3.markdown("🟢 **正常**")
 
-    # Network Statistics
-    st.header("Network Statistics")
-    col1, col2, col3, col4 = st.columns(4)
+    # Services
+    services = engine.service_manager.get_all_services()
+    if services:
+        st.markdown("**业务路径**")
+        svc_rows = [{
+            "业务ID": s.service_id,
+            "路径长度": f"{len(s.path_sequence)} 节点",
+            "路径": " → ".join(s.path_sequence),
+            "状态": s.status,
+        } for s in services]
+        st.dataframe(pd.DataFrame(svc_rows), use_container_width=True)
 
-    with col1:
-        st.metric("Total Nodes", len(engine.nodes))
-    with col2:
-        st.metric("Total Links", len(engine.links))
-    with col3:
-        st.metric("Total Services", len(engine.services))
-    with col4:
-        # Calculate network density
-        max_links = len(engine.nodes) * (len(engine.nodes) - 1) // 2
-        density = len(engine.links) / max_links if max_links > 0 else 0
-        st.metric("Network Density", f"{density:.2%}")
 
-    # Service Impact View
-    st.header("Service Impact Analysis")
+def _render_alarm_tab(state):
+    """Alarm event table with severity coloring."""
+    events = state["events"]
+    if not events:
+        st.info("尚未执行故障注入。请在左侧选择故障对象、场景与模式后执行仿真。")
+        return
 
-    if engine.services:
-        service_data = []
-        for service_id, service in engine.services.items():
-            # For long paths, show abbreviated path
-            path_display = " → ".join(service.path_nodes)
-            if len(service.path_nodes) > 10:
-                path_display = " → ".join(service.path_nodes[:3]) + " → ... → " + " → ".join(service.path_nodes[-3:])
+    raise_n = sum(1 for e in events if e.event_kind == "raise")
+    dup_n = sum(1 for e in events if e.event_kind == "duplicate")
+    clear_n = sum(1 for e in events if e.event_kind == "clear")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("产生告警", raise_n)
+    c2.metric("重复告警", dup_n)
+    c3.metric("恢复事件", clear_n)
+    c4.metric("根因数", len(state["roots"]))
 
-            # Calculate coverage percentage
-            coverage = len(service.path_nodes) / len(engine.nodes) * 100
+    if state["pattern"] and state["pattern"].get("mode") != "normal":
+        st.caption(f"干预模式: {state['pattern']['mode']}"
+                   + (f"（{state['pattern']['cycles']} 个周期）"
+                      if state["pattern"]["mode"] == "intermittent" else ""))
 
-            service_data.append({
-                "Service ID": service_id,
-                "Type": "Long Path" if coverage >= 50 else "Normal",
-                "Coverage": f"{coverage:.1f}%",
-                "Path Length": f"{len(service.path_nodes)} nodes",
-                "Source": service.source_node,
-                "Destination": service.dest_node,
-                "Status": "🔴 DOWN" if service.state == "DOWN" else "✅ UP"
-            })
+    df = pd.DataFrame(_event_rows(events))
 
-        service_df = pd.DataFrame(service_data)
-        st.dataframe(service_df, use_container_width=True)
+    def _color(val):
+        return {"紧急": "background-color: #ff4444; color: white",
+                "重要": "background-color: #ff8800; color: white",
+                "次要": "background-color: #ffbb33; color: black",
+                "提示": "background-color: #00C851; color: white"}.get(val, "")
 
-        # Show detailed path for services with high coverage
-        if any(len(s.path_nodes) / len(engine.nodes) >= 0.5 for s in engine.services.values()):
-            st.subheader("Long Path Service Details")
-            for service_id, service in engine.services.items():
-                coverage = len(service.path_nodes) / len(engine.nodes) * 100
-                if coverage >= 50:
-                    with st.expander(f"{service_id} - Path ({len(service.path_nodes)} nodes, {coverage:.1f}% coverage)"):
-                        st.markdown(f"**Path:** {' → '.join(service.path_nodes)}")
-                        st.markdown(f"**Links Used:** {', '.join(service.path_links)}")
+    styler = df.style
+    color_fn = getattr(styler, "map", None) or getattr(styler, "applymap")
+    st.dataframe(color_fn(_color, subset=["级别"]), use_container_width=True)
 
-    # Alarm Monitor
-    st.header("Alarm Monitor")
 
-    if engine.alarms:
-        alarm_data = []
-        for alarm in engine.alarms:
-            alarm_data.append({
-                "级别": alarm.level,
-                "告警ID": alarm.alarm_id,
-                "名称": alarm.name,
-                "告警源": alarm.source,
-                "定位信息": alarm.location,
-                "最近发生时间": alarm.latest_time
-            })
+def _render_chain_tab(state):
+    """Propagation chains grouped by chain_id, indented by level."""
+    events = [e for e in state["events"] if e.event_kind != "clear"]
+    if not events:
+        st.info("暂无传播链数据。")
+        return
 
-        alarm_df = pd.DataFrame(alarm_data)
+    chains: Dict[str, list] = {}
+    for e in events:
+        chains.setdefault(e.chain_id or f"独立-{e.event_id}", []).append(e)
 
-        # Sort by alarm ID
-        alarm_df = alarm_df.sort_values(by=['告警ID'])
-
-        # Color coding by level
-        def color_level(val):
-            if val == "紧急":
-                return 'background-color: #ff4444; color: white'
-            elif val == "重要":
-                return 'background-color: #ff8800; color: white'
-            elif val == "次要":
-                return 'background-color: #ffbb33; color: black'
-            elif val == "提示":
-                return 'background-color: #00C851; color: white'
-            else:
-                return ''
-
-        styled_df = alarm_df.style.applymap(color_level, subset=['级别'])
-        st.dataframe(styled_df, use_container_width=True)
-
-        # Show detailed alarm information
-        with st.expander("查看详细告警信息"):
-            for alarm in engine.alarms:
-                with st.container():
-                    st.markdown(f"""
-                    **告警ID**: {alarm.alarm_id} | **级别**: {alarm.level} | **名称**: {alarm.name}
-
-                    **告警源**: {alarm.source} | **定位信息**: {alarm.location}
-
-                    **发生时间**: {alarm.latest_time}
-
-                    **逻辑说明**: {alarm.logic_explanation}
-                    """)
-                    st.divider()
-
-        # Export functionality
-        col1, col2 = st.columns([1, 4])
-        with col1:
-            if st.button("导出告警到CSV"):
-                csv = alarm_df.to_csv(index=False, encoding='utf-8-sig')
-                st.download_button(
-                    label="下载CSV文件",
-                    data=csv,
-                    file_name=f"otn_alarms_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                    mime="text/csv"
+    st.caption(f"共 {len(chains)} 条传播链")
+    for chain_id, members in sorted(chains.items()):
+        members = sorted(members, key=lambda e: (e.propagation_level, e.event_id))
+        root = members[0]
+        with st.expander(f"{root.node_id} · {root.alarm_type.value}（{len(members)} 条告警）"):
+            for e in members:
+                indent = "　" * e.propagation_level
+                kind_mark = {"duplicate": " ⟳重复"}.get(e.event_kind, "")
+                primary_mark = " 🔴根因" if e.is_primary else ""
+                suppressed = f"（被 {e.suppressed_by.value} 抑制）" if e.suppressed_by else ""
+                st.markdown(
+                    f"{indent}└ `{e.event_id}` **{e.alarm_type.value}** @ {e.node_id} "
+                    f"[{SEVERITY_ZH.get(e.severity.value, e.severity.value)}]"
+                    f"{primary_mark}{kind_mark}{suppressed}"
                 )
+
+
+def _render_physical_tab(state):
+    """Physical twin state: summary, impairments, per-link table."""
+    ps = state["physical_state"]
+    if not ps:
+        st.info("暂无物理状态。执行故障注入后此处显示链路功率 / OSNR 快照。")
+        return
+
+    summary = ps["summary"]
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("最低 OSNR", f"{summary['min_osnr_db']} dB")
+    c2.metric("最低接收功率", f"{summary['min_rx_power_dbm']} dBm")
+    c3.metric("劣化/中断链路", summary["impaired_link_count"])
+    c4.metric("LOS 链路", summary["los_link_count"])
+
+    if ps["impairments"]:
+        st.markdown("**故障→状态 损伤映射**")
+        imp_rows = [{
+            "场景": i["scenario_id"],
+            "物理效应": i["physical_effect"],
+            "变化量(dB)": i["delta_db"],
+            "强度": i.get("intensity", 1.0),
+        } for i in ps["impairments"]]
+        st.dataframe(pd.DataFrame(imp_rows), use_container_width=True)
     else:
-        st.info("没有告警生成。请运行仿真查看告警传播。")
+        st.caption("当前场景为非物理层故障，链路状态保持基线。")
 
-    # Scenario Details
-    with st.expander("📖 故障场景详情"):
-        scenario_info = []
-        for sid, scenario in engine.fault_scenarios.items():
-            scenario_info.append({
-                "场景ID": sid,
-                "场景名称": scenario.name,
-                "描述": scenario.description,
-                "主要告警": ", ".join(scenario.primary_alarms),
-                "下游告警(AIS)": ", ".join(scenario.derived_downstream),
-                "上游告警(BDI)": ", ".join(scenario.derived_upstream)
-            })
+    st.markdown("**逐链路状态**")
+    link_rows = [{
+        "链路": l["link_id"],
+        "长度(km)": l["length_km"],
+        "跨段": l["spans"],
+        "放大器": l["amplifiers"],
+        "接收功率(dBm)": l["rx_power_dbm"],
+        "OSNR(dB)": l["osnr_db"],
+        "质量": l["quality_level"],
+        "状态": l["status"],
+    } for l in ps["links"]]
+    st.dataframe(pd.DataFrame(link_rows), use_container_width=True)
 
-        scenario_df = pd.DataFrame(scenario_info)
-        st.dataframe(scenario_df, use_container_width=True)
+
+def _render_export_tab(state, seed):
+    """Download dossier JSON and legacy 5-column CSV."""
+    if not state["dossier"]:
+        st.info("执行故障注入后可导出本步的真值案卷与告警 CSV。")
+        return
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("**真值案卷（dossier JSON）**")
+        st.caption("含根因/传播链/物理状态/评测标签，与批量生成器格式一致")
+        st.download_button(
+            "下载 dossier.json",
+            data=json.dumps(state["dossier"], ensure_ascii=False, indent=2),
+            file_name=f"dossier_ui_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            mime="application/json",
+        )
+    with col2:
+        st.markdown("**告警 CSV（5 列兼容视图）**")
+        st.caption("与数据集 CSV 相同的列格式（仅非恢复事件）")
+        from config.config import GeneratorConfig
+        collector = DataCollector(GeneratorConfig())
+        csv_events = [e for e in state["events"] if e.event_kind != "clear"]
+        step_time = datetime.now().strftime("%Y/%m/%d %H:%M")
+        records = collector.collect_from_events(
+            csv_events, "UI_Auto", step_time,
+            state["roots"][0]["root_cause_id"] if state["roots"] else None
+        )
+        csv_df = pd.DataFrame([{
+            "告警级别": r.alarm_level, "告警名称": r.alarm_name,
+            "设备": r.device, "定位信息": r.location_info,
+            "最近发生时间": r.occur_time,
+        } for r in records])
+        st.download_button(
+            "下载告警 CSV",
+            data=csv_df.to_csv(index=False, encoding="utf-8-sig"),
+            file_name=f"alarms_ui_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+            mime="text/csv",
+        )
+
+
+def run_auto_mode():
+    """Auto mode: core engine, intervention-plan injection, seeded & reproducible."""
+    _init_auto_state()
+    state = st.session_state.auto_state
+
+    st.title("🔬 OTN 故障仿真系统")
+    st.caption("干预计划注入 · 传播链真值 · 物理状态快照（与数据集生成器同一引擎）")
+
+    # ================= Sidebar =================
+    st.sidebar.header("仿真控制台")
+
+    seed = st.sidebar.number_input("随机种子（同种子可复现）", 0, 999999, 42, key="auto_seed")
+
+    # Progress
+    p1 = "✅" if state["topology_ready"] else "⬜"
+    p2 = "✅" if state["services_created"] else "⬜"
+    p3 = "✅" if state["events"] else "⬜"
+    st.sidebar.markdown(f"{p1} ① 网络拓扑　{p2} ② 业务配置　{p3} ③ 故障注入")
+    st.sidebar.divider()
+
+    # ---- Step 1: topology ----
+    st.sidebar.subheader("① 网络拓扑")
+    topo_label = st.sidebar.selectbox("拓扑类型", list(TOPOLOGY_OPTIONS), key="auto_topo")
+    topo_type = TOPOLOGY_OPTIONS[topo_label]
+    node_count = st.sidebar.slider("节点数量", 5, 20, 10, key="auto_nodes")
+    connectivity = 0.4
+    if topo_type == "MESH":
+        connectivity = st.sidebar.slider("连接度因子", 0.2, 0.8, 0.4, 0.1, key="auto_conn")
+
+    if state["topology_ready"]:
+        st.sidebar.warning("重新生成将清空业务与告警")
+        confirm = st.sidebar.checkbox("确认重新生成", key="auto_confirm_rebuild")
+    else:
+        confirm = True
+
+    if st.sidebar.button("生成拓扑", type="primary", disabled=not confirm,
+                         use_container_width=True):
+        random.seed(seed)
+        ng, sm, graph = AutoTopologyBuilder.build(
+            topo_type, node_count, connectivity, service_count=0
+        )
+        engine = RealOTNSimulationEngine()
+        engine.network_graph = ng
+        engine.propagator.network_graph_wrapper = ng
+        engine.current_network = graph
+        engine.service_manager = sm
+
+        state["engine"] = engine
+        state["twin"] = PhysicalTwin(graph, seed=seed)
+        state["topology_ready"] = True
+        state["topology_desc"] = topo_label
+        state["services_created"] = 0
+        state["events"] = []
+        state["roots"] = []
+        state["pattern"] = None
+        state["physical_state"] = None
+        state["dossier"] = None
+        st.sidebar.success(f"已生成 {topo_label}，{node_count} 个节点")
+        st.rerun()
+
+    # ---- Step 2: services ----
+    if state["topology_ready"]:
+        st.sidebar.subheader("② 业务配置")
+        service_count = st.sidebar.slider("业务数量", 1, 10, 5, key="auto_svc_count")
+        path_label = st.sidebar.radio("路径类型", ["长路径", "短路径"],
+                                      horizontal=True, key="auto_path")
+        if st.sidebar.button("创建业务", use_container_width=True):
+            random.seed(seed + 1)
+            created = state["engine"].create_services(
+                service_count, path_type="long" if path_label == "长路径" else "short"
+            )
+            state["services_created"] = created
+            state["events"] = []
+            state["roots"] = []
+            state["pattern"] = None
+            state["physical_state"] = None
+            state["dossier"] = None
+            st.sidebar.success(f"已创建 {created} 条{path_label}业务")
+            st.rerun()
+
+    # ---- Step 3: fault injection ----
+    if state["services_created"]:
+        st.sidebar.subheader("③ 故障注入")
+        engine = state["engine"]
+        nodes = [str(n) for n in engine.current_network.nodes()]
+        edges = [[str(u), str(v)] for u, v in engine.current_network.edges()]
+
+        target_options = ([(f"节点: {n}", "node", n) for n in nodes]
+                          + [(f"链路: {u}-{v}", "edge", (u, v)) for u, v in edges])
+        target_idx = st.sidebar.selectbox(
+            "故障对象", range(len(target_options)),
+            format_func=lambda i: target_options[i][0], key="auto_target"
+        )
+        _, target_kind, target_value = target_options[target_idx]
+
+        scenario_list = engine.list_all_scenarios()
+        scenario_idx = st.sidebar.selectbox(
+            "故障场景", range(len(scenario_list)),
+            format_func=lambda i: f"{scenario_list[i]['id']} - {scenario_list[i]['name']}",
+            key="auto_scenario"
+        )
+        scenario_id = scenario_list[scenario_idx]["id"]
+
+        intensity = st.sidebar.slider("故障强度", 0.5, 2.0, 1.0, 0.1, key="auto_intensity")
+
+        mode_label = st.sidebar.selectbox("干预模式", list(MODE_OPTIONS), key="auto_mode")
+        mode = MODE_OPTIONS[mode_label]
+        mode_params = {}
+        if mode == "multi_fault":
+            mode_params["fault_count"] = st.sidebar.slider("并发故障数", 2, 3, 2,
+                                                           key="auto_mf_count")
+        elif mode == "intermittent":
+            mode_params["cycles"] = st.sidebar.slider("振荡周期数", 2, 3, 2,
+                                                      key="auto_it_cycles")
+        elif mode == "masked":
+            st.sidebar.caption("同一对象叠加第二个更强故障（延迟 20 分钟，自动采样）")
+        elif mode == "recovery":
+            st.sidebar.caption("产生告警 30 分钟后自动补发恢复事件")
+
+        if st.sidebar.button("执行仿真", type="primary", use_container_width=True):
+            engine.propagator.reset_simulation()
+            target_node = target_value if target_kind == "node" else None
+            target_edge = list(target_value) if target_kind == "edge" else None
+            plan = _build_ui_plan(scenario_id, target_node, target_edge, intensity,
+                                  mode, mode_params, nodes, edges, seed)
+            random.seed(seed + 3)  # deterministic executor jitter
+            events, roots, pattern, physical_state = execute_intervention_plan(
+                engine, plan, twin=state["twin"]
+            )
+            if events and roots:
+                state["events"] = events
+                state["roots"] = roots
+                state["pattern"] = pattern
+                state["physical_state"] = physical_state
+                state["dossier"] = build_step_dossier(
+                    events, roots, pattern=pattern,
+                    episode_idx=1, step_idx=1, step_seed=int(seed),
+                    topology_id=f"UI_Auto_{topo_type}{node_count}",
+                    step_time=datetime.now().strftime("%Y/%m/%d %H:%M"),
+                    total_services=state["services_created"],
+                    physical_state=physical_state,
+                    config=GeneratorConfig(),
+                )
+                st.sidebar.success(f"仿真完成：{len(events)} 条事件，模式 {pattern['mode']}")
+            else:
+                st.sidebar.error("仿真未产生告警，请更换故障对象或场景")
+            st.rerun()
+
+        if state["events"] and st.sidebar.button("清除结果", use_container_width=True):
+            engine.propagator.reset_simulation()
+            state["events"] = []
+            state["roots"] = []
+            state["pattern"] = None
+            state["physical_state"] = None
+            state["dossier"] = None
+            st.rerun()
+
+    # ================= Main area =================
+    if not state["topology_ready"]:
+        st.info("请在左侧控制台生成网络拓扑，开始仿真。")
+        _render_scenario_catalog()
+        return
+
+    tab_topo, tab_alarm, tab_chain, tab_phys, tab_export = st.tabs(
+        ["🕸️ 拓扑与业务", "🚨 告警事件", "🔗 传播链", "⚡ 物理状态", "💾 导出"]
+    )
+    with tab_topo:
+        _render_topology_tab(state)
+    with tab_alarm:
+        _render_alarm_tab(state)
+    with tab_chain:
+        _render_chain_tab(state)
+    with tab_phys:
+        _render_physical_tab(state)
+    with tab_export:
+        _render_export_tab(state, seed)
+
+
+def _render_scenario_catalog():
+    """Scenario reference table shown before a topology exists."""
+    with st.expander("📖 故障场景目录（S01–S20）"):
+        engine = RealOTNSimulationEngine()
+        rows = [{
+            "场景ID": s["id"],
+            "场景名称": s["name"],
+            "根因": s["root_cause"],
+            "主告警": ", ".join(s["primary_alarms"]),
+            "衍生告警": ", ".join(s["derivative_alarms"]),
+        } for s in engine.list_all_scenarios()]
+        st.dataframe(pd.DataFrame(rows), use_container_width=True)
 
 # ---------------------------------------------------------------------------
 # Manual Configuration Mode (New)

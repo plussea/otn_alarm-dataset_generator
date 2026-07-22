@@ -38,13 +38,11 @@ OTN（Optical Transport Network）光传送网高级故障仿真系统是一个�
 含义：机柜 0 → 子架 8 → TNK3SLO1 板卡 → 端口 1（子端口 OUT11/OUT12）→ ODU2e 层时隙 14。
 
 ### 3. 交互式 Web 仿真界面（Streamlit）
-- 主入口：[otn_advanced_sim.py](otn_advanced_sim.py)
-- 在线配置拓扑参数、节点数量、连接性因子
-- 可视化网络拓扑（PyVis 动态有向图）
-- 高亮业务路径与告警传播方向
-- 实时故障注入与告警统计图表（Plotly）
+- 主入口：[otn_advanced_sim.py](otn_advanced_sim.py)，两种模式均运行在 core 仿真引擎之上
+- **自动生成模式**：侧栏三步向导（拓扑 → 业务 → 故障注入），种子可复现；故障注入采用声明式干预计划（场景 + 注入点 + 强度 + 模式），支持 normal / multi_fault / intermittent / masked / recovery 五种干预模式
+- **人工网管配置模式**：四阶段向导（网元创建 → 机框板卡 → 光缆连接 → 波道分配与仿真）
+- 主区 Tab：拓扑与业务 / 告警事件 / 传播链（chain_id 树）/ 物理状态（链路功率、OSNR）/ 导出（dossier JSON 与 5 列 CSV）
 - 支持 CSV / JSON 数据导出（含中文字符 UTF-8 编码）
-- 一键批量执行全部 20 种故障场景
 
 ### 4. 物理层仿真
 - **OSNR（光信噪比）计算**
@@ -93,7 +91,8 @@ otn_alarm_dataset_generator/
 │   ├── enhanced_propagator.py   # 20 种故障场景与告警传播规则
 │   ├── simulation_engine.py     # 仿真引擎主 orchestrator
 │   ├── physics.py               # 光学物理层计算（OSNR、链路预算等）
-│   └── frontend_integration.py  # Streamlit UI 渲染与状态管理
+│   ├── physical_twin.py         # 物理孪生：故障→状态（功率/OSNR/链路质量）
+│   └── causal_graph.py          # 因果图骨架（device/link/service DAG）
 ├── ui/                          # 可视化模块
 │   └── graph_viz.py             # PyVis 网络图与告警状态可视化
 ├── config/                      # 配置模块
@@ -230,10 +229,10 @@ step_intervals = [6, 12, 72]      # Step 间隔（小时）
 1. **`NetworkGraph`** / **`OpticalSpan`** / **`OpticalFiber`** → 拓扑创建、双纤双向链路建模与路径查找
 2. **`NetworkElement`** / **`DevicePort`** → 6 级设备层次结构管理与定位信息格式化
 3. **`ServiceManager`** / **`ServicePath`** → 业务路径创建、波长分配（RWA）与 ODUk 时隙分配
-4. **`OpticalPhysics`** → 物理层信号质量计算
+4. **`OpticalPhysics`** / **`PhysicalTwin`** → 物理层信号质量计算与故障→状态映射
 5. **`EnhancedAlarmPropagator`** → 故障场景定义与告警传播规则
-6. **`OTNSimulationEngine`** → 仿真引擎（协调各模块执行）
-7. **`OTNSimulationFrontend`** → Streamlit 前端渲染
+6. **`OTNSimulationEngine`** → 仿真引擎（协调各模块执行，Web 界面与批量生成器共用）
+7. **`InterventionSampler`** / **`execute_intervention_plan`** → 声明式干预计划（长尾模式）注入
 8. **`NetworkVisualizer`** → PyVis 网络可视化
 9. **`AlarmSampleGenerator`** → `main_generator.py` 中的批量生成 orchestrator
 

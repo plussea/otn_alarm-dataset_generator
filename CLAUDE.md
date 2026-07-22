@@ -75,14 +75,20 @@ The core modules follow a layered architecture pattern:
    - Power level checks and link quality scoring (0-100 scale)
    - Dataclasses: `OpticalSignal`, `FiberParameters`, `AmplifierParameters`
 
-6. **[frontend_integration.py](core/frontend_integration.py)** - `OTNSimulationFrontend` class
-   - Renders scenario selector (physical/electrical/protocol categories)
-   - Network configuration UI with topology type, node count, connectivity factor
-   - Simulation execution with progress feedback
-   - Alarm visualization with Plotly charts (severity pie, node bar, propagation levels)
-   - Data export to CSV/JSON with Chinese encoding support
-   - Batch scenario execution for all 20 scenarios
-   - Session state management for results persistence
+6. **[physical_twin.py](core/physical_twin.py)** - `PhysicalTwin` class (Phase 3)
+   - Per-link deterministic fiber lengths / span & amplifier layout (seeded)
+   - Baseline rx power / OSNR / link quality from `physics.py` (OSNR via 58 + P_ch − NF − 10·log10(N))
+   - Scenario impairments (S01/S02/S03/S05/S06/S07) degrade or cut links: fault -> state -> alarm
+
+7. **[causal_graph.py](core/causal_graph.py)** - Causal DAG skeleton (Phase 2)
+   - Device / link / service nodes with propagation edges
+
+### Frontend (`otn_advanced_sim.py`)
+
+Streamlit entry with two modes (both on the **core engine**, `core/simulation_engine.py`):
+
+- **自动生成模式** (`run_auto_mode`) - sidebar wizard (① topology ② services ③ fault injection) with seed input and step progress; fault injection builds a declarative `InterventionPlan` (scenario + target + intensity + mode: normal / multi_fault / intermittent / masked / recovery) executed via `generator/intervention_executor.py`; main area tabs: topology & services / alarm events / propagation chains (chain_id tree) / physical state (twin link table) / export (dossier JSON + 5-column CSV)
+- **人工网管配置模式** (`run_manual_config_wizard`) - 4-phase wizard (NE creation / rack boards / cable spans / lambda assignment + simulation), topology built by `ManualTopologyBuilder`
 
 ### Generator Modules (`generator/`)
 
