@@ -44,6 +44,33 @@ class GeneratorConfig:
     topology_dir: str = "data/topology"
     alarm_dataset_dir: str = "data/alarm_datasets"
 
+    # Ground-truth dataset artifacts (Phase 1: truth-first rebuild)
+    dossier_filename_tpl: str = "dossier_ep{}.json"
+    benchmark_filename: str = "benchmark.parquet"
+    dataset_card_filename: str = "dataset_card.md"
+
+    # Evaluation field generation
+    false_root_candidate_cap: int = 5
+    difficulty_alarm_thresholds: Tuple[int, int] = (10, 30)  # easy < t1 <= medium < t2 <= hard
+
+    # Long-tail intervention modes (Phase 2: causal intervention)
+    long_tail_ratio: float = 0.2  # Fraction of steps using a long-tail intervention mode
+    long_tail_modes: Tuple[str, ...] = ("multi_fault", "intermittent", "masked", "recovery")
+    max_concurrent_faults: int = 3  # Max simultaneous interventions for multi_fault
+    intermittent_max_cycles: int = 3  # Max raise/clear cycles for intermittent faults
+
+    # Physical twin (Phase 3: fault -> state -> alarm)
+    physical_twin_enabled: bool = True
+    twin_link_length_range_km: Tuple[float, float] = (40.0, 120.0)  # Per-link fiber length
+    twin_span_length_km: float = 80.0  # Span length between optical amplifiers
+    twin_tx_power_dbm: float = 0.0  # Default launch power
+
+    # Real-data calibration (Phase 3: distribution alignment)
+    calibration_enabled: bool = True
+    real_alarm_csv_path: str = "true_data/查询告警日志.csv"  # Historical alarm log (optional)
+    default_time_jitter_min: float = 2.0  # Fallback event-time jitter std (minutes)
+    default_clear_delay_min: float = 30.0  # Fallback recovery clear delay (minutes)
+
     # Random seed for reproducibility
     seed: int = 42
 

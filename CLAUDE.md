@@ -59,10 +59,11 @@ The core modules follow a layered architecture pattern:
    - Models OTN layer hierarchy (Physical → OTS → OTU → ODU → OCH)
    - Bidirectional propagation: downstream AIS, upstream BDI
    - 80+ alarm types with severity levels (CRITICAL, MAJOR, MINOR, WARNING)
+   - Ground-truth linkage: each `EnhancedAlarmEvent` carries `event_id` / `chain_id` / `parent_alarm_id`; actual injection point exposed via `last_injection`
 
 4. **[simulation_engine.py](core/simulation_engine.py)** - `OTNSimulationEngine` class
    - Main orchestration layer coordinating all components
-   - `SimulationRequest` / `SimulationResult` dataclasses
+   - `SimulationRequest` / `SimulationResult` dataclasses (result records `target_node` / `target_edge` as ground truth)
    - Batch execution of all scenarios
    - Export to JSON/CSV formats
 
@@ -82,6 +83,21 @@ The core modules follow a layered architecture pattern:
    - Data export to CSV/JSON with Chinese encoding support
    - Batch scenario execution for all 20 scenarios
    - Session state management for results persistence
+
+### Generator Modules (`generator/`)
+
+Dataset generation pipeline (entry: `main_generator.py`). Produces four data objects per run (see prd.md §8):
+
+1. **`alarm_view.csv`** (per-step `alarm_ep{N}_step{M}.csv`, fixed 5 columns) - model-input view, backward compatible
+2. **`dossier_ep{N}.json`** (`dossier_exporter.py`) - per-episode ground-truth dossier: topology ref, services, and per-step truth assembled by `truth_builder.py` (sample identity / root cause / propagation / business impact / evaluation)
+3. **`benchmark.parquet`** (`benchmark_exporter.py`) - one row per step: flattened truth fields + features + train/val/test split + difficulty tier (requires pyarrow)
+4. **`dataset_card.md`** (`dataset_card.py`) - governance report: coverage, distributions, long-tail ratio, known biases
+
+`data_collector.py` passes truth fields (`chain_id`, `parent_alarm_id`, `is_suppressed`, `propagation_level`, `service_id`, `event_kind`) through `AlarmRecord`; the 5-column CSV export stays unchanged (non-clear events only). Reproducibility: per-episode and per-step derived seeds (`config.seed + episode_idx`, then `episode_seed * 1000 + step_idx`); stable hashing (`_stable_hash`) replaces built-in `hash()` in core.
+
+Phase 2 (causal intervention layer): each step is driven by a declarative `InterventionPlan` (`intervention_sampler.py`, Chaos-Mesh-style) executed by `intervention_executor.py`. Long-tail patterns (`config.long_tail_ratio`, default 0.2): `multi_fault` (concurrent faults, multi-root), `intermittent` (raise/clear oscillation cycles, `duplicate`/`clear` events), `masked` (same-target fault shadowed by a stronger later one), `recovery` (clear events appended). Event timing uses minute offsets within the step (`occur_offset_min`). `core/causal_graph.py` provides the device/link/service DAG skeleton. Multi-root truth lives in `root_causes` (dossier) and `secondary_truths` (benchmark).
+
+Phase 3 (physical twin + real calibration): `core/physical_twin.py` turns "fault -> alarm" into "fault -> state -> alarm" — deterministic per-link fiber lengths/spans, baseline rx-power/OSNR/quality from `core/physics.py` (OSNR via the 58 + P_ch − NF − 10·log10(N) rule-of-thumb), and scenario impairments (S01/S02/S03/S05/S06/S07) that degrade or cut links. Each step dossier carries a `physical_state` snapshot; benchmark gains `min_osnr_db`/`min_rx_power_dbm`/`impaired_link_count`/`los_link_count`. `generator/calibration.py` (CausalTime-style) fits alarm-name frequency, severity distribution, inter-arrival jitter, clear delay and co-occurrence from a historical alarm CSV (`config.real_alarm_csv_path`); fitted values drive event-time jitter, recovery clear delay and weighted scenario sampling. Without real data it falls back to the default profile and records the known bias in the dataset card.
 
 ### UI Modules (`ui/`)
 

@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.enhanced_propagator import EnhancedAlarmEvent
 from config.config import GeneratorConfig
 from generator.location_generator import LocationGenerator
+from generator.truth_builder import shift_step_time
 
 
 @dataclass
@@ -29,6 +30,13 @@ class AlarmRecord:
     topology_id: str
     scenario_id: Optional[str] = field(default=None)
     is_primary: Optional[bool] = field(default=None)
+    # Ground-truth propagation fields (kept in memory; not written to the 5-column CSV)
+    chain_id: Optional[str] = field(default=None)
+    parent_alarm_id: Optional[str] = field(default=None)
+    is_suppressed: Optional[bool] = field(default=None)
+    propagation_level: Optional[int] = field(default=None)
+    service_id: Optional[str] = field(default=None)
+    event_kind: str = field(default="raise")
 
 
 class DataCollector:
@@ -108,15 +116,23 @@ class DataCollector:
             if "subrack" not in location_info:
                 location_info = f"0-subrack-1-{location_info}"
 
+        occur_offset = getattr(event, "occur_offset_min", 0) or 0
+
         return AlarmRecord(
             alarm_level=alarm_level,
             alarm_name=event.alarm_type.value,
             device=event.node_id,
             location_info=location_info,
-            occur_time=step_time,
+            occur_time=shift_step_time(step_time, occur_offset) if occur_offset else step_time,
             topology_id=topology_id,
             scenario_id=scenario_id or event.scenario_id,
-            is_primary=event.is_primary
+            is_primary=event.is_primary,
+            chain_id=event.chain_id,
+            parent_alarm_id=event.parent_alarm_id,
+            is_suppressed=event.suppressed_by is not None,
+            propagation_level=event.propagation_level,
+            service_id=event.service_id,
+            event_kind=event.event_kind
         )
 
     def summarize_collection(self, records: List[AlarmRecord]) -> Dict[str, Any]:

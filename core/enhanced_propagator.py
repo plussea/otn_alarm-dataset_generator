@@ -6,12 +6,18 @@ Implements comprehensive fault injection and alarm propagation based on the 20 s
 import networkx as nx
 import time
 import random
+import zlib
 from typing import Dict, List, Tuple, Optional, Any, Set
 from dataclasses import dataclass
 from enum import Enum
 import json
 
 from .service_manager import ServiceManager
+
+
+def _stable_hash(value: str) -> int:
+    """Deterministic hash (built-in hash() is randomized per process)."""
+    return zlib.crc32(str(value).encode("utf-8"))
 
 # Enhanced alarm types based on the 20 scenarios
 class EnhancedAlarmType(Enum):
@@ -117,7 +123,11 @@ class EnhancedAlarmEvent:
                  suppressed_by: Optional[EnhancedAlarmType] = None,
                  location_info: Optional[str] = None,
                  fiber_direction: Optional[str] = None,
-                 span_id: Optional[str] = None):
+                 span_id: Optional[str] = None,
+                 event_id: Optional[str] = None,
+                 chain_id: Optional[str] = None,
+                 parent_alarm_id: Optional[str] = None,
+                 event_kind: str = "raise"):
         self.timestamp = timestamp
         self.node_id = node_id
         self.alarm_type = alarm_type
@@ -132,6 +142,14 @@ class EnhancedAlarmEvent:
         self.location_info = location_info
         self.fiber_direction = fiber_direction
         self.span_id = span_id
+        # Ground-truth linkage fields (Phase 1: truth-first rebuild)
+        self.event_id = event_id          # Deterministic id within one scenario run
+        self.chain_id = chain_id          # Propagation chain this alarm belongs to
+        self.parent_alarm_id = parent_alarm_id  # Event that directly caused this alarm
+        # Event kind: raise (new), clear (recovered), duplicate (intermittent re-raise)
+        self.event_kind = event_kind
+        # Minutes offset relative to the step time (set by long-tail executor)
+        self.occur_offset_min = 0
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON export"""
@@ -147,7 +165,11 @@ class EnhancedAlarmEvent:
             "is_primary": self.is_primary,
             "propagation_level": self.propagation_level,
             "suppressed_by": self.suppressed_by.value if self.suppressed_by else "",
-            "alarm_code": self._get_alarm_code()
+            "alarm_code": self._get_alarm_code(),
+            "event_id": self.event_id or "",
+            "chain_id": self.chain_id or "",
+            "parent_alarm_id": self.parent_alarm_id or "",
+            "event_kind": self.event_kind
         }
 
     def get_alarm_code(self) -> str:
@@ -236,6 +258,15 @@ class EnhancedAlarmPropagator:
         self.simulation_start_time = time.time()
         self.suppression_rules = self._init_suppression_rules()
         self.network_graph_wrapper = network_graph_wrapper
+        # Per-run event sequence for deterministic event ids
+        self._event_seq = 0
+        # Actual injection point of the last simulated scenario (read by the engine)
+        self.last_injection: Dict[str, Any] = {"target_node": None, "target_edge": None}
+
+    def _next_event_id(self, scenario_id: str) -> str:
+        """Return the next deterministic event id for the current scenario run"""
+        self._event_seq += 1
+        return f"{scenario_id}-{self._event_seq:03d}"
 
     def _init_scenarios(self) -> Dict[str, FaultScenario]:
         """Initialize the 20 fault scenarios from the prompt"""
@@ -487,10 +518,10 @@ class EnhancedAlarmPropagator:
             if span:
                 fiber = span.get_fiber_for_direction(alarm.edge[0], alarm.edge[1])
                 if fiber:
-                    slot = ((hash(alarm.span_id) % 16) + 1)
+                    slot = ((_stable_hash(alarm.span_id) % 16) + 1)
                     board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
                     port = "1"
-                    sub_port = sub_ports[hash(alarm.span_id) % len(sub_ports)]
+                    sub_port = sub_ports[_stable_hash(alarm.span_id) % len(sub_ports)]
                     layer = "OCh"
                     alarm.location_info = ne.format_location(
                         0, slot, board, port, sub_port, layer
@@ -511,10 +542,10 @@ class EnhancedAlarmPropagator:
                     return
 
         # Fallback for generic node alarms
-        slot = ((hash(alarm.node_id) % 16) + 1)
+        slot = ((_stable_hash(alarm.node_id) % 16) + 1)
         board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
         port = "1"
-        sub_port = sub_ports[hash(alarm.node_id) % len(sub_ports)]
+        sub_port = sub_ports[_stable_hash(alarm.node_id) % len(sub_ports)]
         alarm.location_info = ne.format_location(0, slot, board, port, sub_port)
 
     def simulate_scenario(self, scenario_id: str, network_graph: nx.Graph,
@@ -540,6 +571,7 @@ class EnhancedAlarmPropagator:
 
         scenario = self.active_scenarios[scenario_id]
         generated_alarms = []
+        self._event_seq = 0  # Reset per-run event id sequence
 
         print(f"\n=== SCENARIO SIMULATION: {scenario.name} ({scenario_id}) ===")
         print(f"Root Cause: {scenario.root_cause}")
@@ -602,6 +634,24 @@ class EnhancedAlarmPropagator:
                 scenario, target_node, target_edge, network_graph, service_manager
             ))
 
+        # Record the actual injection point (may have been randomly selected above).
+        # Only the field relevant to the scenario category is kept.
+        if scenario_id in ["S01", "S02", "S03", "S06"]:  # Link-based
+            self.last_injection = {"target_node": None, "target_edge": target_edge}
+        elif scenario_id in ["S04", "S05", "S07", "S08", "S11", "S12"]:  # Node-based
+            self.last_injection = {"target_node": target_node, "target_edge": None}
+        elif scenario_id in ["S09", "S10", "S13"]:  # System / management: no single target
+            self.last_injection = {"target_node": None, "target_edge": None}
+        else:  # Protocol scenarios use both components
+            self.last_injection = {"target_node": target_node, "target_edge": target_edge}
+
+        # Fallback: ensure every alarm carries an event id and a chain id
+        for alarm in generated_alarms:
+            if alarm.event_id is None:
+                alarm.event_id = self._next_event_id(scenario_id)
+            if alarm.chain_id is None and alarm.is_primary:
+                alarm.chain_id = alarm.event_id
+
         # Enrich all alarms with location info
         for alarm in generated_alarms:
             self._enrich_alarm(alarm, service_manager)
@@ -647,8 +697,10 @@ class EnhancedAlarmPropagator:
                 edge=failed_edge,
                 is_primary=True,
                 fiber_direction=direction,
-                span_id=span.span_id if span else None
+                span_id=span.span_id if span else None,
+                event_id=self._next_event_id(scenario.scenario_id)
             )
+            alarm.chain_id = alarm.event_id  # Primary alarms are chain roots
             generated_alarms.append(alarm)
             print(f"Primary Alarm: {node_id} -> {alarm_type.value}")
 
@@ -664,9 +716,11 @@ class EnhancedAlarmPropagator:
                             other_alarm.suppressed_by = alarm.alarm_type
 
         # Propagate to affected services
+        root_event = generated_alarms[0] if generated_alarms else None
         for service in affected_services:
             service_alarms = self._propagate_service_fault(
-                scenario, service, failed_edge, network_graph
+                scenario, service, failed_edge, network_graph,
+                root_event=root_event
             )
             generated_alarms.extend(service_alarms)
             service.status = "FAILED"
@@ -687,8 +741,10 @@ class EnhancedAlarmPropagator:
                 severity=self._get_alarm_severity(alarm_type),
                 cause=f"{scenario.root_cause} on node {target_node}",
                 scenario_id=scenario.scenario_id,
-                is_primary=True
+                is_primary=True,
+                event_id=self._next_event_id(scenario.scenario_id)
             )
+            alarm.chain_id = alarm.event_id  # Primary alarms are chain roots
             generated_alarms.append(alarm)
             print(f"Primary Alarm: {target_node} -> {alarm_type.value}")
 
@@ -699,9 +755,11 @@ class EnhancedAlarmPropagator:
                 node_services.append(service)
 
         # Generate derivative alarms for affected services
+        root_event = generated_alarms[0] if generated_alarms else None
         for service in node_services:
             service_alarms = self._propagate_node_fault(
-                scenario, service, target_node, network_graph
+                scenario, service, target_node, network_graph,
+                root_event=root_event
             )
             generated_alarms.extend(service_alarms)
 
@@ -749,12 +807,15 @@ class EnhancedAlarmPropagator:
                 severity=self._get_alarm_severity(alarm_type),
                 cause=f"{scenario.root_cause} on node {target_node}",
                 scenario_id=scenario.scenario_id,
-                is_primary=True
+                is_primary=True,
+                event_id=self._next_event_id(scenario.scenario_id)
             )
+            alarm.chain_id = alarm.event_id  # Primary alarms are chain roots
             generated_alarms.append(alarm)
             print(f"HW/SW Alarm: {target_node} -> {alarm_type.value}")
 
         # Generate derivative alarms
+        root_event = generated_alarms[-1] if generated_alarms else None
         for alarm_type in scenario.derivative_alarms:
             alarm = EnhancedAlarmEvent(
                 timestamp=time.time() + len(scenario.primary_alarms) * 0.1,
@@ -764,7 +825,10 @@ class EnhancedAlarmPropagator:
                 cause=f"Derivative alarm from {scenario.root_cause}",
                 scenario_id=scenario.scenario_id,
                 is_primary=False,
-                propagation_level=1
+                propagation_level=1,
+                event_id=self._next_event_id(scenario.scenario_id),
+                chain_id=root_event.chain_id if root_event else None,
+                parent_alarm_id=root_event.event_id if root_event else None
             )
             generated_alarms.append(alarm)
             print(f"Derivative Alarm: {target_node} -> {alarm_type.value}")
@@ -828,12 +892,15 @@ class EnhancedAlarmPropagator:
                     cause=f"{scenario.root_cause} on {comp_type} {comp_id}",
                     scenario_id=scenario.scenario_id,
                     edge=comp_id if comp_type == "edge" else None,
-                    is_primary=True
+                    is_primary=True,
+                    event_id=self._next_event_id(scenario.scenario_id)
                 )
+                alarm.chain_id = alarm.event_id  # Primary alarms are chain roots
                 generated_alarms.append(alarm)
                 print(f"Protocol Alarm: {node_id} -> {alarm_type.value}")
 
             # Generate derivative alarms
+            root_event = generated_alarms[-1] if generated_alarms else None
             for alarm_type in scenario.derivative_alarms:
                 node_id = comp_id if comp_type == "node" else comp_id[1]
 
@@ -846,7 +913,10 @@ class EnhancedAlarmPropagator:
                     scenario_id=scenario.scenario_id,
                     edge=comp_id if comp_type == "edge" else None,
                     is_primary=False,
-                    propagation_level=1
+                    propagation_level=1,
+                    event_id=self._next_event_id(scenario.scenario_id),
+                    chain_id=root_event.chain_id if root_event else None,
+                    parent_alarm_id=root_event.event_id if root_event else None
                 )
                 generated_alarms.append(alarm)
                 print(f"Protocol Derivative: {node_id} -> {alarm_type.value}")
@@ -855,7 +925,8 @@ class EnhancedAlarmPropagator:
 
     def _propagate_service_fault(self, scenario: FaultScenario, service,
                                  failed_edge: Tuple[str, str],
-                                 network_graph: nx.Graph) -> List[EnhancedAlarmEvent]:
+                                 network_graph: nx.Graph,
+                                 root_event: Optional[EnhancedAlarmEvent] = None) -> List[EnhancedAlarmEvent]:
         """Propagate fault through service path"""
         service_alarms = []
 
@@ -869,6 +940,10 @@ class EnhancedAlarmPropagator:
         downstream_nodes = service.get_downstream_slice(failure_point)
 
         print(f"Service {service.service_id} - Upstream: {upstream_nodes}, Downstream: {downstream_nodes}")
+
+        # Chain identity: rooted at the primary alarm that caused this propagation
+        chain_id = (f"{root_event.event_id}|{service.service_id}"
+                    if root_event else f"{scenario.scenario_id}|{service.service_id}")
 
         # Generate downstream alarms (AIS propagation)
         for i, node in enumerate(downstream_nodes):
@@ -884,14 +959,19 @@ class EnhancedAlarmPropagator:
                 service_id=service.service_id,
                 edge=failed_edge,
                 is_primary=False,
-                propagation_level=i + 1
+                propagation_level=i + 1,
+                event_id=self._next_event_id(scenario.scenario_id),
+                chain_id=chain_id,
+                parent_alarm_id=(root_event.event_id if i == 0 and root_event
+                                 else (service_alarms[-1].event_id if i > 0 else None))
             )
             service_alarms.append(alarm)
 
         return service_alarms
 
     def _propagate_node_fault(self, scenario: FaultScenario, service,
-                             failed_node: str, network_graph: nx.Graph) -> List[EnhancedAlarmEvent]:
+                             failed_node: str, network_graph: nx.Graph,
+                             root_event: Optional[EnhancedAlarmEvent] = None) -> List[EnhancedAlarmEvent]:
         """Propagate node fault through service"""
         service_alarms = []
 
@@ -900,6 +980,10 @@ class EnhancedAlarmPropagator:
             return service_alarms
 
         node_index = service.path_sequence.index(failed_node)
+
+        # Chain identity: rooted at the primary alarm that caused this propagation
+        chain_id = (f"{root_event.event_id}|{service.service_id}"
+                    if root_event else f"{scenario.scenario_id}|{service.service_id}")
 
         # Affect downstream services
         for i, node in enumerate(service.path_sequence[node_index + 1:]):
@@ -914,7 +998,11 @@ class EnhancedAlarmPropagator:
                 scenario_id=scenario.scenario_id,
                 service_id=service.service_id,
                 is_primary=False,
-                propagation_level=i + 1
+                propagation_level=i + 1,
+                event_id=self._next_event_id(scenario.scenario_id),
+                chain_id=chain_id,
+                parent_alarm_id=(root_event.event_id if i == 0 and root_event
+                                 else (service_alarms[-1].event_id if i > 0 else None))
             )
             service_alarms.append(alarm)
 

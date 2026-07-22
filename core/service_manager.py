@@ -5,11 +5,17 @@ Manages Business Path (Service) creation and lifecycle
 
 import networkx as nx
 import random
+import zlib
 from typing import List, Tuple, Optional, Dict, Any
 import sys
 import os
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _stable_hash(value: str) -> int:
+    """Deterministic hash (built-in hash() is randomized per process)."""
+    return zlib.crc32(str(value).encode("utf-8"))
 
 
 class ServicePath:
@@ -125,11 +131,11 @@ class ServicePath:
         if not self.assigned_wavelength:
             return None
         # Deterministic slot based on service hash for consistency
-        slot = ((hash(self.service_id) % 16) + 1)
+        slot = ((_stable_hash(self.service_id) % 16) + 1)
         board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
         port = "1"
         sub_ports = ["OUT1/OUT2", "OUT11/OUT12", "IN1/IN2", "LINE1/LINE2"]
-        sub_port = sub_ports[(hash(self.service_id) // 2) % len(sub_ports)]
+        sub_port = sub_ports[(_stable_hash(self.service_id) // 2) % len(sub_ports)]
         layer = self.assigned_wavelength  # e.g. "Ch5"
         return ne.format_location(
             shelf=0, slot=slot, board=board, port=port,
@@ -143,11 +149,11 @@ class ServicePath:
         """
         if self.odu4_container_index is None:
             return None
-        slot = ((hash(self.service_id) % 16) + 1)
+        slot = ((_stable_hash(self.service_id) % 16) + 1)
         board = ne.shelves[0]["slots"].get(slot, {}).get("board_type", "TNK3SLO1")
         port = "1"
         sub_ports = ["OUT1/OUT2", "OUT11/OUT12", "IN1/IN2", "LINE1/LINE2"]
-        sub_port = sub_ports[(hash(self.service_id) // 3) % len(sub_ports)]
+        sub_port = sub_ports[(_stable_hash(self.service_id) // 3) % len(sub_ports)]
         layer = f"ODU4:{self.odu4_container_index}"
         return ne.format_location(
             shelf=0, slot=slot, board=board, port=port,

@@ -38,6 +38,9 @@ class SimulationResult:
     statistics: Dict[str, Any]
     success: bool
     error_message: Optional[str] = None
+    # Actual fault injection point (ground truth for the dataset)
+    target_node: Optional[str] = None
+    target_edge: Optional[Tuple[str, str]] = None
 
 
 class OTNSimulationEngine:
@@ -195,7 +198,9 @@ class OTNSimulationEngine:
                 affected_services=affected_services,
                 affected_nodes=affected_nodes,
                 statistics=statistics,
-                success=True
+                success=True,
+                target_node=self.propagator.last_injection.get("target_node"),
+                target_edge=self.propagator.last_injection.get("target_edge")
             )
 
         except Exception as e:
