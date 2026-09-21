@@ -1,16 +1,21 @@
 """
 Optical Physics Module for OTN Alarm Simulation System
-Implements OSNR calculations and optical signal quality metrics
+Implements OSNR estimation and optical signal quality metrics.
+
+OSNR authority: `estimate_osnr_db` (rule-of-thumb: 58 + P_ch - NF - 10*log10(N),
+unamplified links get a typical floor). This is the single OSNR model in the
+codebase; PhysicalTwin delegates to it.
+
+Alarm-derivation thresholds come from config.config.get_thresholds() (single
+authority); pass a custom dict to override in tests.
 """
 
 import math
-import numpy as np
 from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
-import sys
-import os
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from config.config import get_thresholds
+
 
 @dataclass
 class OpticalSignal:
@@ -42,60 +47,42 @@ class AmplifierParameters:
 class OpticalPhysics:
     """Handles optical physics calculations for the OTN network"""
 
-    def __init__(self):
-        """Initialize OpticalPhysics with default parameters"""
+    def __init__(self, thresholds: Optional[Dict[str, float]] = None):
+        """Initialize OpticalPhysics; thresholds default to config's default tier."""
         self.fiber_params = FiberParameters()
         self.amp_params = AmplifierParameters()
-        self.osnr_threshold = 15.0  # dB - typical threshold for DWDM systems
+        self.thresholds = dict(thresholds) if thresholds else get_thresholds()
+        self.osnr_threshold = self.thresholds["osnr_hard_db"]  # kept for compatibility
         self.power_margin = 3.0     # dB - power margin for system design
 
-    def calculate_osnr(self, distance_km: float, num_amplifiers: int = 0,
-                      initial_power_dbm: float = 0.0) -> float:
+    def estimate_osnr_db(self, p_ch_dbm: float, num_amps: int,
+                         extra_loss_db: float = 0.0,
+                         nominal_tx_dbm: float = 0.0,
+                         unamplified_floor_db: float = 45.0) -> float:
         """
-        Calculate OSNR for a fiber link
+        Estimate OSNR via the standard rule-of-thumb (GNPy-lite).
+
+        Each amplifier contributes OSNR = 58 + P_ch - NF (0.1nm reference);
+        N amplifiers degrade by 10*log10(N). Unamplified links get a typical
+        floor, shifted by the tx deviation from nominal. Extra span loss
+        degrades OSNR 1:1.
 
         Args:
-            distance_km: Total fiber distance in kilometers
-            num_amplifiers: Number of optical amplifiers in the link
-            initial_power_dbm: Initial signal power in dBm
+            p_ch_dbm: Per-channel launch power in dBm (incl. any tx delta)
+            num_amps: Number of inline optical amplifiers
+            extra_loss_db: Additional span loss (e.g. from an impairment)
+            nominal_tx_dbm: Nominal launch power the floor is calibrated at
+            unamplified_floor_db: OSNR floor for links without amplifiers
 
         Returns:
-            OSNR in dB
+            Estimated OSNR in dB (never negative)
         """
-        # Fiber attenuation loss
-        fiber_loss = self.fiber_params.attenuation_db_per_km * distance_km
-
-        # Total amplifier gain (compensates for fiber loss)
-        total_amp_gain = num_amplifiers * self.amp_params.gain_db
-
-        # Final received power
-        received_power = initial_power_dbm - fiber_loss + total_amp_gain
-
-        # Noise calculation (simplified model)
-        # ASE noise from amplifiers
-        ase_noise_db = num_amplifiers * (self.amp_params.noise_figure_db + 10 * math.log10(self.amp_params.gain_db))
-
-        # Signal power at receiver
-        signal_power_db = received_power
-
-        # OSNR calculation (simplified)
-        # OSNR = Signal Power - Noise Power
-        osnr_db = signal_power_db - ase_noise_db
-
-        # Add additional noise factors (simplified)
-        # 1. Thermal noise contribution
-        thermal_noise_db = -174 + 10 * math.log10(12.5e9)  # Thermal noise for 12.5 GHz bandwidth
-
-        # 2. Nonlinear effects penalty (increases with distance and power)
-        nonlinear_penalty = 0.1 * (distance_km / 100) * max(0, signal_power_db - 0)
-
-        # Total noise
-        total_noise = max(ase_noise_db, thermal_noise_db) + nonlinear_penalty
-
-        # Final OSNR
-        final_osnr = signal_power_db - total_noise
-
-        return max(0, final_osnr)  # Ensure non-negative OSNR
+        if num_amps <= 0:
+            base = unamplified_floor_db + (p_ch_dbm - nominal_tx_dbm)
+        else:
+            single = 58.0 + p_ch_dbm - self.amp_params.noise_figure_db
+            base = single - 10 * math.log10(num_amps)
+        return max(0.0, base - extra_loss_db)
 
     def calculate_link_budget(self, distance_km: float, num_spans: int = 1,
                              initial_power_dbm: float = 0.0) -> Dict[str, float]:
@@ -108,7 +95,8 @@ class OpticalPhysics:
             initial_power_dbm: Initial transmitted power
 
         Returns:
-            Dictionary containing link budget parameters
+            Dictionary containing link budget parameters. OSNR is NOT part of
+            the budget; use estimate_osnr_db() for that.
         """
         span_length = distance_km / num_spans
 
@@ -146,8 +134,7 @@ class OpticalPhysics:
             "system_margin_db": system_margin,
             "total_loss_db": total_loss,
             "num_amplifiers": num_amplifiers,
-            "received_power_dbm": final_received_power,
-            "osnr_db": self.calculate_osnr(distance_km, num_amplifiers, initial_power_dbm)
+            "received_power_dbm": final_received_power
         }
 
     def calculate_chromatic_dispersion(self, distance_km: float, wavelength_nm: float = 1550.0) -> float:
@@ -187,25 +174,46 @@ class OpticalPhysics:
 
     def check_power_levels(self, received_power_dbm: float) -> Dict[str, bool]:
         """
-        Check if received power levels are within acceptable range
+        Check received power against the configured thresholds.
 
         Args:
             received_power_dbm: Received signal power in dBm
 
         Returns:
-            Dictionary containing power level checks
+            Dictionary containing power level checks; "is_los" uses the
+            LOS threshold, "is_too_low" the low-power (sensitivity) threshold,
+            "is_too_high" the overload threshold.
         """
-        # Typical receiver sensitivity ranges
-        min_acceptable_power = -25.0  # dBm
-        max_acceptable_power = -5.0   # dBm
+        t = self.thresholds
+        min_acceptable_power = t["rx_power_low_dbm"]
+        max_acceptable_power = t["rx_power_high_dbm"]
         optimal_power_range = (-15.0, -10.0)  # dBm
 
         return {
+            "is_los": received_power_dbm <= t["rx_power_los_dbm"],
             "is_too_low": received_power_dbm < min_acceptable_power,
             "is_too_high": received_power_dbm > max_acceptable_power,
             "is_optimal": optimal_power_range[0] <= received_power_dbm <= optimal_power_range[1],
             "is_acceptable": min_acceptable_power <= received_power_dbm <= max_acceptable_power,
             "margin_above_min": received_power_dbm - min_acceptable_power
+        }
+
+    def check_osnr(self, osnr_db: float) -> Dict[str, bool]:
+        """
+        Check OSNR against the configured hard/warn thresholds.
+
+        Returns:
+            {"osnr_collapsed": <= hard, "osnr_warning": hard < x <= warn,
+             "osnr_acceptable": > warn-ish (>= hard), "osnr_margin_db": ...}
+        """
+        t = self.thresholds
+        hard = t["osnr_hard_db"]
+        warn = t["osnr_warn_db"]
+        return {
+            "osnr_collapsed": osnr_db <= hard,
+            "osnr_warning": hard < osnr_db <= warn,
+            "osnr_acceptable": osnr_db > hard,
+            "osnr_margin_db": osnr_db - hard
         }
 
     def evaluate_link_quality(self, distance_km: float, received_power_dbm: float,
@@ -307,81 +315,5 @@ class OpticalPhysics:
 
         return recommendations
 
-    def simulate_power_variation(self, base_power_dbm: float, variation_db: float = 2.0) -> List[float]:
-        """
-        Simulate power variations over time
-
-        Args:
-            base_power_dbm: Base power level in dBm
-            variation_db: Maximum variation in dB
-
-        Returns:
-            List of power samples with random variations
-        """
-        # Generate samples with normal distribution
-        num_samples = 100
-        power_samples = []
-
-        for _ in range(num_samples):
-            # Add random variation (Gaussian distribution)
-            variation = np.random.normal(0, variation_db / 3)  # 3-sigma rule
-            power = base_power_dbm + variation
-            power_samples.append(power)
-
-        return power_samples
-
-    def get_fiber_type_characteristics(self, fiber_type: str) -> Dict[str, float]:
-        """
-        Get physical characteristics for different fiber types
-
-        Args:
-            fiber_type: Type of fiber (G.652, G.655, G.657)
-
-        Returns:
-            Dictionary containing fiber characteristics
-        """
-        fiber_characteristics = {
-            "G.652": {  # Standard Single-Mode Fiber
-                "attenuation_db_per_km": 0.2,
-                "dispersion_ps_nm_km": 17.0,
-                "pmd_coefficient_ps_sqrt_km": 0.5,
-                "effective_area_um2": 80.0
-            },
-            "G.655": {  # Non-Zero Dispersion-Shifted Fiber
-                "attenuation_db_per_km": 0.22,
-                "dispersion_ps_nm_km": 2.0,
-                "pmd_coefficient_ps_sqrt_km": 0.3,
-                "effective_area_um2": 72.0
-            },
-            "G.657": {  # Bending-Insensitive Fiber
-                "attenuation_db_per_km": 0.25,
-                "dispersion_ps_nm_km": 17.0,
-                "pmd_coefficient_ps_sqrt_km": 0.6,
-                "effective_area_um2": 80.0
-            }
-        }
-
-        return fiber_characteristics.get(fiber_type, fiber_characteristics["G.652"])
-
     def __str__(self) -> str:
         return f"OpticalPhysics: OSNR threshold={self.osnr_threshold}dB, Power margin={self.power_margin}dB"
-
-
-# Create a global instance for standalone function access
-_physics_instance = OpticalPhysics()
-
-
-def calculate_osnr(distance_km: float, num_amplifiers: int = 0, initial_power_dbm: float = 0.0) -> float:
-    """
-    Standalone function to calculate OSNR for a fiber link
-
-    Args:
-        distance_km: Total fiber distance in kilometers
-        num_amplifiers: Number of optical amplifiers in the link
-        initial_power_dbm: Initial signal power in dBm
-
-    Returns:
-        OSNR in dB
-    """
-    return _physics_instance.calculate_osnr(distance_km, num_amplifiers, initial_power_dbm)
-

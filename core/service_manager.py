@@ -7,10 +7,6 @@ import networkx as nx
 import random
 import zlib
 from typing import List, Tuple, Optional, Dict, Any
-import sys
-import os
-
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _stable_hash(value: str) -> int:
@@ -167,20 +163,27 @@ class ServicePath:
 class ServiceManager:
     """Manages multiple ServicePath objects in the OTN network"""
 
-    def __init__(self):
-        """Initialize ServiceManager"""
+    def __init__(self, rng: Optional[random.Random] = None):
+        """Initialize ServiceManager
+
+        rng: injectable randomness source; None falls back to the global
+        ``random`` module (legacy behavior).
+        """
         self.services: Dict[str, ServicePath] = {}
         self.next_service_id = 1
         self.wavelength_usage: Dict[Tuple[str, str, str], str] = {}
         self.odu4_usage: Dict[Tuple[str, str, int], int] = {}
+        self.rng = rng if rng is not None else random
 
-    def create_random_service(self, graph: nx.Graph, long_path: bool = True) -> Optional[ServicePath]:
+    def create_random_service(self, graph: nx.Graph, long_path: bool = True,
+                              rng: Optional[random.Random] = None) -> Optional[ServicePath]:
         """
         Create a random service path in the network
 
         Args:
             graph: Network topology graph
             long_path: Whether to create a long path (70-80% of network nodes)
+            rng: Per-call randomness override; None uses self.rng
 
         Returns:
             ServicePath object if successful, None otherwise
@@ -188,13 +191,15 @@ class ServiceManager:
         if graph.number_of_nodes() < 2:
             return None
 
+        r = rng if rng is not None else self.rng
+
         # Get list of all nodes
         nodes = list(graph.nodes())
 
         if long_path and graph.number_of_nodes() >= 5:
-            return self._create_long_service_path(graph, nodes)
+            return self._create_long_service_path(graph, nodes, r)
         else:
-            return self._create_short_service_path(graph, nodes)
+            return self._create_short_service_path(graph, nodes, r)
 
     def _assign_wavelength(self, path_sequence: List[str]) -> Optional[str]:
         """First-Fit wavelength assignment."""
@@ -229,10 +234,11 @@ class ServiceManager:
                 return idx
         return None
 
-    def _create_short_service_path(self, graph: nx.Graph, nodes: List[str]) -> Optional[ServicePath]:
+    def _create_short_service_path(self, graph: nx.Graph, nodes: List[str],
+                                   rng) -> Optional[ServicePath]:
         """Create a short service path (original behavior)"""
         # Randomly select source and target nodes
-        source, target = random.sample(nodes, 2)
+        source, target = rng.sample(nodes, 2)
 
         try:
             # Use NetworkX shortest_path to generate path sequence
@@ -264,13 +270,15 @@ class ServiceManager:
             print(f"Error creating service: {e}")
             return None
 
-    def _create_long_service_path(self, graph: nx.Graph, nodes: List[str]) -> Optional[ServicePath]:
+    def _create_long_service_path(self, graph: nx.Graph, nodes: List[str],
+                                  rng) -> Optional[ServicePath]:
         """
         Create a long service path that covers 70-80% of network nodes
 
         Args:
             graph: Network topology graph
             nodes: List of all nodes in the network
+            rng: Randomness source (random.Random instance)
 
         Returns:
             ServicePath object if successful, None otherwise
@@ -280,12 +288,12 @@ class ServiceManager:
         max_path_length = max(5, int(total_nodes * 0.8))  # At most 80% of network
 
         # Randomly select path length within the desired range
-        target_length = random.randint(min_path_length, max_path_length)
+        target_length = rng.randint(min_path_length, max_path_length)
         target_length = min(target_length, total_nodes)  # Ensure we don't exceed total nodes
 
         try:
             # Create a long path by visiting multiple nodes
-            path_sequence = self._generate_long_path(graph, nodes, target_length)
+            path_sequence = self._generate_long_path(graph, nodes, target_length, rng)
 
             if len(path_sequence) < 2:
                 return None
@@ -316,7 +324,8 @@ class ServiceManager:
             print(f"Error creating long service path: {e}")
             return None
 
-    def _generate_long_path(self, graph: nx.Graph, nodes: List[str], target_length: int) -> List[str]:
+    def _generate_long_path(self, graph: nx.Graph, nodes: List[str], target_length: int,
+                            rng) -> List[str]:
         """
         Generate a long path that visits approximately target_length nodes
 
@@ -324,12 +333,13 @@ class ServiceManager:
             graph: Network topology graph
             nodes: List of all nodes
             target_length: Desired path length
+            rng: Randomness source (random.Random instance)
 
         Returns:
             List of nodes forming the path
         """
         # Start with a random node
-        current_node = random.choice(nodes)
+        current_node = rng.choice(nodes)
         path = [current_node]
         visited = {current_node}
 
@@ -348,16 +358,16 @@ class ServiceManager:
 
             if unvisited_neighbors:
                 # Prefer unvisited nodes to extend the path
-                next_node = random.choice(unvisited_neighbors)
+                next_node = rng.choice(unvisited_neighbors)
             elif neighbors:
                 # If all neighbors are visited, pick one randomly (might create loops)
-                next_node = random.choice(neighbors)
+                next_node = rng.choice(neighbors)
             else:
                 # No neighbors, try to jump to a random unvisited node
                 remaining_nodes = [n for n in nodes if n not in visited]
                 if remaining_nodes:
                     # Try to find a path to a remaining node
-                    next_node = random.choice(remaining_nodes)
+                    next_node = rng.choice(remaining_nodes)
                     try:
                         # Try to find a path
                         sub_path = nx.shortest_path(graph, current_node, next_node)
@@ -384,7 +394,7 @@ class ServiceManager:
             longest_path = []
             for _ in range(min(10, len(nodes))):  # Try up to 10 random pairs
                 try:
-                    node1, node2 = random.sample(nodes, 2)
+                    node1, node2 = rng.sample(nodes, 2)
                     potential_path = nx.shortest_path(graph, node1, node2)
                     if len(potential_path) > len(longest_path):
                         longest_path = potential_path

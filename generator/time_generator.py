@@ -5,7 +5,7 @@ Handles time progression across Episodes and Steps.
 
 from datetime import datetime, timedelta
 import random
-from typing import List
+from typing import List, Optional
 
 
 class TimeGenerator:
@@ -13,17 +13,22 @@ class TimeGenerator:
     Generates sequential timestamps with configurable step intervals.
     """
 
-    def __init__(self, start_time_str: str, step_intervals: List[int]):
+    def __init__(self, start_time_str: str, step_intervals: List[int],
+                 seed: Optional[int] = None):
         """
         Initialize the time generator.
 
         Args:
             start_time_str: Starting time in "YYYY/MM/DD HH:MM" format
             step_intervals: List of possible step intervals in hours
+            seed: Random seed for reproducibility (builds an internal
+                ``random.Random(seed)``; None falls back to the global
+                ``random`` module — legacy behavior)
         """
         self.current_time = datetime.strptime(start_time_str, "%Y/%m/%d %H:%M")
         self.step_intervals = step_intervals
         self.initial_time = self.current_time
+        self.rng = random.Random(seed) if seed is not None else random
 
     def next_step_time(self) -> datetime:
         """
@@ -33,7 +38,7 @@ class TimeGenerator:
             Next timestamp as datetime object
         """
         # Choose random interval from options
-        interval_hours = random.choice(self.step_intervals)
+        interval_hours = self.rng.choice(self.step_intervals)
         self.current_time += timedelta(hours=interval_hours)
         return self.current_time
 

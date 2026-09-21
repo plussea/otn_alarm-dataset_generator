@@ -8,12 +8,11 @@ import os
 from collections import Counter
 from typing import List, Dict, Any
 
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from config.config import GeneratorConfig
+from core.scenario_registry import ALL_SCENARIOS
 
-ALL_SCENARIO_IDS = [f"S{i:02d}" for i in range(1, 21)]
+# Re-exported from the scenario registry (single source of truth)
+ALL_SCENARIO_IDS = ALL_SCENARIOS
 
 KNOWN_BIASES = [
     "场景采样采用欠采样均衡策略，近似均匀分布，非真实网络告警分布",

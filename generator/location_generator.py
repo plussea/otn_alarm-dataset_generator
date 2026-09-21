@@ -53,9 +53,12 @@ class LocationGenerator:
         Initialize the location generator.
 
         Args:
-            seed: Random seed for reproducibility
+            seed: Random seed for reproducibility (builds an internal
+                ``random.Random(seed)``; pass None to fall back to the global
+                ``random`` module — legacy behavior)
         """
         self.seed = seed
+        self.rng = random.Random(seed) if seed is not None else random
 
     def generate_location(self, node_id: str, alarm_type: str = None) -> str:
         """
@@ -68,21 +71,18 @@ class LocationGenerator:
         Returns:
             Location string in format: subrack-subrack_num-slot-board-port-layers
         """
-        # Extract node number from NE1, NE2, etc.
-        node_num = self._extract_node_num(node_id)
-
         # Subrack: 1-16 range to match real OTN equipment
-        subrack_num = random.randint(1, 16)
+        subrack_num = self.rng.randint(1, 16)
 
         # Slot number: typically 1-16 or 1-20 depending on shelf
-        slot_num = random.randint(1, 16)
+        slot_num = self.rng.randint(1, 16)
 
         # Board type
-        board_type = random.choice(BOARD_TYPES)
+        board_type = self.rng.choice(BOARD_TYPES)
 
         # Port
-        port_type = random.choice(PORT_TYPES)
-        port_num = random.randint(1, 4)
+        port_type = self.rng.choice(PORT_TYPES)
+        port_num = self.rng.randint(1, 4)
 
         # Build port part
         if "/" in port_type:
@@ -102,12 +102,6 @@ class LocationGenerator:
         ] + layers
 
         return "-".join(location_parts)
-
-    def _extract_node_num(self, node_id: str) -> int:
-        """Extract numeric part from node ID like 'NE1' -> 1."""
-        import re
-        match = re.search(r'\d+', node_id)
-        return int(match.group()) if match else 1
 
     def _generate_layers(self, alarm_type: str = None) -> List[str]:
         """
@@ -132,18 +126,18 @@ class LocationGenerator:
             possible_layers = [lt[0] for lt in LAYER_TYPES]
 
         # Generate 1-2 layers
-        num_layers = random.randint(1, 2)
+        num_layers = self.rng.randint(1, 2)
         layers = []
 
         for _ in range(num_layers):
-            layer_type = random.choice(possible_layers)
+            layer_type = self.rng.choice(possible_layers)
             # Find the layer type's range
             channel_range = (1, 20)
             for lt, min_ch, max_ch in LAYER_TYPES:
                 if lt == layer_type:
                     channel_range = (min_ch, max_ch)
                     break
-            channel = random.randint(channel_range[0], channel_range[1])
+            channel = self.rng.randint(channel_range[0], channel_range[1])
             layers.append(f"{layer_type}:{channel}")
 
         return layers

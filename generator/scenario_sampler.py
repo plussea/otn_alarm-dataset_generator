@@ -6,18 +6,14 @@ Randomly selects from the 20 predefined fault scenarios (S01-S20).
 import random
 from typing import List, Tuple, Optional
 
+from core.scenario_registry import (
+    ALL_SCENARIOS, PHYSICAL_SCENARIOS, ELECTRICAL_SCENARIOS,
+)
 
-# All 20 predefined fault scenarios
-ALL_SCENARIOS = [
-    "S01", "S02", "S03", "S04", "S05",
-    "S06", "S07", "S08", "S09", "S10",
-    "S11", "S12", "S13", "S14", "S15",
-    "S16", "S17", "S18", "S19", "S20"
-]
-
-# Scenario categories (for potential weighted sampling)
-PHYSICAL_LAYER_SCENARIOS = ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"]
-ELECTRICAL_PROTOCOL_SCENARIOS = ["S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20"]
+# Back-compat aliases; the registry (core/scenario_registry.py) is the single
+# source of truth for scenario lists.
+PHYSICAL_LAYER_SCENARIOS = PHYSICAL_SCENARIOS
+ELECTRICAL_PROTOCOL_SCENARIOS = ELECTRICAL_SCENARIOS
 
 
 class ScenarioSampler:
@@ -25,17 +21,27 @@ class ScenarioSampler:
     Samples fault scenarios and failure locations for injection.
     """
 
-    def __init__(self, seed: int = 42, weighted_sampling: bool = True):
+    def __init__(self, seed: int = 42, weighted_sampling: bool = True,
+                 rng: Optional[random.Random] = None):
         """
         Initialize the scenario sampler.
 
         Args:
-            seed: Random seed for reproducibility
+            seed: Random seed for reproducibility (builds an internal
+                ``random.Random(seed)``; pass None to fall back to the global
+                ``random`` module — legacy behavior)
             weighted_sampling: Whether to use weighted sampling (equal distribution)
+            rng: Pre-built randomness source; takes precedence over ``seed``
         """
         self.seed = seed
         self.weighted_sampling = weighted_sampling
         self.scenario_history = []
+        if rng is not None:
+            self.rng = rng
+        elif seed is not None:
+            self.rng = random.Random(seed)
+        else:
+            self.rng = random  # legacy fallback: global random module
 
     def sample_scenario(self) -> str:
         """
@@ -49,9 +55,9 @@ class ScenarioSampler:
             scenario_counts = {s: self.scenario_history.count(s) for s in ALL_SCENARIOS}
             min_count = min(scenario_counts.values())
             underrepresented = [s for s, cnt in scenario_counts.items() if cnt == min_count]
-            scenario = random.choice(underrepresented)
+            scenario = self.rng.choice(underrepresented)
         else:
-            scenario = random.choice(ALL_SCENARIOS)
+            scenario = self.rng.choice(ALL_SCENARIOS)
 
         self.scenario_history.append(scenario)
         return scenario
@@ -71,15 +77,15 @@ class ScenarioSampler:
             - For edge-based scenarios: target_edge is set, target_node may be None
         """
         # First decide whether to target a node or edge (if edges are provided)
-        if edges and random.random() < 0.5:
+        if edges and self.rng.random() < 0.5:
             # Edge-based failure
-            edge = random.choice(edges)
+            edge = self.rng.choice(edges)
             # Choose one node as the primary (for scenarios that need a node)
-            target_node = random.choice(edge)
+            target_node = self.rng.choice(edge)
             target_edge = edge
         else:
             # Node-based failure
-            target_node = random.choice(nodes)
+            target_node = self.rng.choice(nodes)
             target_edge = None
 
         return target_node, target_edge

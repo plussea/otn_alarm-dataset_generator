@@ -85,7 +85,7 @@ python main_generator.py --episodes 10 --steps 20 --seed 42
 - **masked**：同一注入点先后两个故障（后者延迟 20 分钟、强度更高，遮蔽前者）
 - **recovery**：故障告警后 30 分钟补发 `clear` 恢复事件
 
-事件级时间以 Step 内分钟偏移（`occur_offset_min`）建模。CSV 仅写入非 clear 事件（5 列格式不变）；`clear` / `duplicate` 与多根因只进 dossier 与 benchmark.parquet。因果图骨架见 `core/causal_graph.py`（device/link/service 节点 + 传播边）。
+事件级时间以 Step 内分钟偏移（`occur_offset_min`）建模。CSV 仅写入非 clear 事件（5 列格式不变）；`clear` / `duplicate` 与多根因只进 dossier 与 benchmark.parquet。
 
 ## 物理孪生与真实校准（Phase 3）
 

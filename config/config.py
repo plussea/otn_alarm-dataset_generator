@@ -65,6 +65,29 @@ class GeneratorConfig:
     twin_span_length_km: float = 80.0  # Span length between optical amplifiers
     twin_tx_power_dbm: float = 0.0  # Default launch power
 
+    # Per-channel DWDM model (physical model stage A: channel selectivity)
+    twin_channel_count: int = 40  # DWDM channels per link (Ch1..Ch40)
+    twin_gain_tilt_db: float = 2.0  # EDFA gain tilt, edge-to-edge across the band
+    twin_channel_variation_db: float = 0.5  # Per-channel mux/connector loss variation (±)
+
+    # S07 pump-failure cascade (gain loss propagates downstream)
+    twin_cascade_max_depth: int = 3  # Downstream hops that keep an OSNR penalty
+    twin_cascade_osnr_decay: float = 0.6  # Per-hop decay of the cascade OSNR penalty
+
+    # Alarm processing model (physical model stage C: hysteresis + soak)
+    alarm_raise_soak_min: float = 2.0  # Sustained violation before an alarm raises
+    alarm_clear_soak_min: float = 5.0  # Sustained recovery before it clears
+    alarm_hysteresis_db: float = 1.0  # Clear margin required beyond the raise threshold
+
+    # Time trajectories (stage C: intermittent/recovery emerge from physics)
+    trajectory_sample_interval_min: float = 5.0  # State sampling interval
+    intermittent_walk_std_db: float = 1.5  # Fluctuation std for intermittent faults
+
+    # Measurement model (physical model stage D: telemetry != truth)
+    measurement_noise_std_db: float = 0.3  # Gaussian readout noise on power/OSNR
+    measurement_quant_step_db: float = 0.1  # Telemetry quantization step
+    measurement_missing_prob: float = 0.02  # Per-sample telemetry dropout (series)
+
     # Real-data calibration (Phase 3: distribution alignment)
     calibration_enabled: bool = True
     real_alarm_csv_path: str = "true_data/查询告警日志.csv"  # Historical alarm log (optional)
@@ -91,6 +114,31 @@ class GeneratorConfig:
 
 # Default configuration instance
 DEFAULT_CONFIG = GeneratorConfig()
+
+
+# State -> alarm thresholds (Phase 3: fault -> state -> alarm).
+# Single authority for alarm-derivation thresholds; core modules query them
+# via get_thresholds(). The structure reserves per-rate tiers ("10G", "100G",
+# ...) — only "default" exists for now; adding a tier is data-only.
+STATE_THRESHOLDS = {
+    "default": {
+        "rx_power_los_dbm": -28.0,      # rx at or below -> LOS (loss of signal)
+        "rx_power_low_dbm": -25.0,      # LOS..this -> IN_PWR_LOW
+        "rx_power_high_dbm": -5.0,      # rx above this -> IN_PWR_HIGH (overload)
+        "osnr_hard_db": 15.0,           # at or below -> signal undecodable (BEFFEC_EXC)
+        "osnr_warn_db": 20.0,           # hard..this -> degradation warning (OSNR_WARNING)
+        "tx_power_min_dbm": -5.0,       # laser low-power threshold
+        "amp_gain_loss_warn_db": 3.0,   # amplifier gain-drop alarm threshold
+    },
+    # Future: "10G": {...}, "100G": {...}
+}
+
+
+def get_thresholds(rate: str = None) -> dict:
+    """State->alarm thresholds for a rate tier; falls back to the default tier."""
+    if rate and rate in STATE_THRESHOLDS:
+        return STATE_THRESHOLDS[rate]
+    return STATE_THRESHOLDS["default"]
 
 
 def ensure_dirs(config: GeneratorConfig = None):

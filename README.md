@@ -1,8 +1,8 @@
-# OTN 光传送网高级故障仿真系统
+# OTN 数字孪生告警数据集生成器
 
 ## 项目简介
 
-OTN（Optical Transport Network）光传送网高级故障仿真系统是一个基于 Python 的网络故障分析工具，实现了 20 种预定义故障场景模拟，支持告警生成、传播分析与可视化。系统采用图论与 OTN 分层架构，对物理层及电气/协议层故障进行真实建模，并支持批量告警样本生成与交互式 Web 仿真两种使用方式。
+OTN 数字孪生告警数据集生成器是一个基于 Python 的光传送网故障仿真与告警数据集生产工具，实现了 20 种预定义故障场景模拟，支持告警生成、传播分析与可视化。系统采用图论与 OTN 分层架构，物理层故障遵循 **fault → state → alarm** 因果路径：故障先改变物理孪生的链路/节点状态（收光功率、OSNR），告警再由状态越限推导，而非直接按模板重放。支持批量告警样本生成与交互式 Web 仿真两种使用方式。
 
 **最新特性**：系统已重构支持**双纤双向波分链路**（`GYTA53-24B1.3` 光缆 + `G.652.D` 纤芯）和**6 级设备层次结构**（Rack → Subrack → Slot → Board → Port → Layer/Channel），输出 CSV 严格遵循 5 列标准格式。
 
@@ -45,18 +45,23 @@ OTN（Optical Transport Network）光传送网高级故障仿真系统是一个�
 - 支持 CSV / JSON 数据导出（含中文字符 UTF-8 编码）
 
 ### 4. 物理层仿真
-- **OSNR（光信噪比）计算**
+- **OSNR（光信噪比）估算**：经验公式 `58 + P_ch − NF − 10·log10(N)`（`physics.py` 中唯一权威模型）
 - **链路预算分析**：光纤衰减、放大器增益、色散（CD）与 PMD
 - **功率水平检查**与链路质量评分（0–100）
-- 支持多种光纤类型参数建模
+- **fault → state → alarm**：物理层场景（S01–S10）的损伤映射集中在场景注册表 `core/scenario_registry.py`，其中 8 个状态门控场景（S01–S07、S10）的告警由物理孪生的实测状态（rx 功率 / OSNR / LOS 门限）推导——低强度故障可能不产生告警，高强度衰减会升级为 OTS_LOS；S08/S09 为逻辑检测类场景，保持模板重放
+- **通道级建模（阶段 A）**：每链路 40 个 DWDM 通道带确定性偏移（EDFA 增益倾斜 + 每通道插损抖动），告警按服务承载通道选择性触发——同一故障下部分通道越限告警、其余通道不受影响
+- **泵浦失效级联（S07 gain_cascade）**：放大器增益跌落使 hop-1 链路功率与 OSNR 双降，并向 hop-2..3 下游链路传播"只降 OSNR"的级联惩罚（下游放大器恢复功率但恢复不了 OSNR），逐跳衰减
+- **时间维度与告警处理（阶段 C）**：故障机制带时间轨迹（阶跃/斜坡/均值回归抖动），告警经"margin × 迟滞 × 防抖（raise/clear soak）"处理模型产生拉起/清除事件——intermittent 抖动与 recovery 恢复从物理涌现，不再按剧本拼接（非物理场景保留剧本回退）
+- **测量模型（阶段 D）**：遥测值 ≠ 真值——门限判决、通道分类、evidence 全部基于"真值 + 高斯噪声 + 0.1 dB 量化"的测量读数，序列轮询按概率缺测；dossier 快照保留真值作为训练标注
 
 ### 5. 故障场景仿真
 - **20 种预定义故障场景（S01–S20）**
   - **物理层故障（S01–S10）**：光纤切断、光功率过低、放大器故障、激光器问题等
   - **电气/协议层故障（S11–S20）**：数据库错误、时钟同步失败、软件升级失败、DCN/APS/PTP 故障等
-- **双向传播模型**：
-  - **下游 AIS（Alarm Indication Signal）**：向目的节点传播
-  - **上游 BDI（Backward Defect Indication）**：回传至源节点
+- **双向传播模型**（方向感知，阶段 B）：
+  - 链路状态按纤芯分方向：断纤/衰减只断一根纤芯（`target_edge` 方向），只有接收端看到 LOS
+  - **下游 AIS（Alarm Indication Signal）**：沿业务流向向目的节点传播
+  - **上游 BDI（Backward Defect Indication）**：从故障点沿完好反向纤芯回传至源节点（`OCH_BDI`），反向流经的业务不受影响
 - **告警抑制规则**：高优先级告警抑制低优先级告警（如 OTS_LOS 抑制 OMS_LOS_P）
 - **OTN 分层结构**：Physical → OTS → OMS → OTU → ODU → OCH
 
@@ -80,7 +85,6 @@ otn_alarm_dataset_generator/
 ├── otn_advanced_sim.py          # 主入口：Streamlit 交互式 Web 界面
 ├── main_generator.py            # 主入口：批量告警样本生成器（Episode + Step）
 ├── merge_alarm_datasets.py      # 数据集合并脚本
-├── fix_sankey_color.py          # Sankey 图颜色修复工具
 ├── GENERATOR_README.md          # 生成器使用说明（详细版）
 ├── LICENSE                      # 许可证
 ├── README.md                    # 本文件
@@ -91,10 +95,12 @@ otn_alarm_dataset_generator/
 │   ├── enhanced_propagator.py   # 20 种故障场景与告警传播规则
 │   ├── simulation_engine.py     # 仿真引擎主 orchestrator
 │   ├── physics.py               # 光学物理层计算（OSNR、链路预算等）
-│   ├── physical_twin.py         # 物理孪生：故障→状态（功率/OSNR/链路质量）
-│   └── causal_graph.py          # 因果图骨架（device/link/service DAG）
+│   └── physical_twin.py         # 物理孪生：故障→状态（功率/OSNR/链路质量）
 ├── ui/                          # 可视化模块
-│   └── graph_viz.py             # PyVis 网络图与告警状态可视化
+│   ├── rack_visualizer.py       # 机框/槽位配置界面
+│   ├── cable_config_dialog.py   # 光缆与跨段配置对话框
+│   ├── lambda_assignment.py     # 波长分配界面
+│   └── topology_io.py           # 手工拓扑导入导出
 ├── config/                      # 配置模块
 │   ├── __init__.py
 │   └── config.py                # 生成器与仿真参数集中配置
@@ -306,7 +312,6 @@ Total records written: 166
 
 - `streamlit`：Web 交互界面
 - `plotly`：统计图表与 Sankey 传播图
-- `pyvis`：交互式网络拓扑可视化
 - `networkx`：网络拓扑管理与路径计算
 - `pandas`：数据分析与 CSV 处理
 - `numpy`：数值计算

@@ -21,9 +21,9 @@ from ui.topology_io import export_manual_topology, save_topology_to_file
 from core.simulation_engine import OTNSimulationEngine as RealOTNSimulationEngine, SimulationRequest
 from core.topology_builders import ManualTopologyBuilder, AutoTopologyBuilder
 from core.physical_twin import PhysicalTwin
-from generator.data_collector import DataCollector
 from generator.intervention_executor import execute_intervention_plan
-from generator.truth_builder import build_step_dossier
+from generator.truth_builder import build_step_dossier, alarm_events_to_entries
+from generator.alarm_exporter import build_csv_rows, CSV_FIELDNAMES
 from config.config import GeneratorConfig
 
 # Configure Streamlit page
@@ -54,7 +54,7 @@ MODE_OPTIONS = {
     "recovery · 故障恢复": "recovery",
 }
 
-SEVERITY_ZH = {"CRITICAL": "紧急", "MAJOR": "重要", "MINOR": "次要", "WARNING": "提示"}
+SEVERITY_ZH = GeneratorConfig.SEVERITY_MAP
 
 
 def _init_auto_state():
@@ -74,6 +74,31 @@ def _init_auto_state():
         }
 
 
+_DIRECTION_ZH = {"forward": "正向", "backward": "反向"}
+
+
+def _format_evidence(evidence) -> str:
+    """Compact rendering of derivation evidence (stage D measured values).
+
+    Example: "rx_power=-27.3dBm | LOS≤-28 低≤-23 高≥-8"
+    """
+    if not evidence:
+        return ""
+    quantity = evidence.get("quantity", "")
+    measured = evidence.get("measured")
+    unit = "dBm" if quantity == "rx_power_dbm" else "dB"
+    q_label = "rx_power" if quantity == "rx_power_dbm" else "osnr"
+    parts = [f"{q_label}={measured}{unit}"]
+    threshold_labels = (("los_threshold", "LOS≤"), ("low_threshold", "低≤"),
+                        ("high_threshold", "高≥"), ("hard_threshold", "硬≤"),
+                        ("warn_threshold", "警≤"))
+    thresholds = [f"{label}{evidence[k]}" for k, label in threshold_labels
+                  if evidence.get(k) is not None]
+    if thresholds:
+        parts.append(" ".join(thresholds))
+    return " | ".join(parts)
+
+
 def _event_rows(events) -> List[Dict]:
     """Flatten EnhancedAlarmEvent list into table rows."""
     rows = []
@@ -85,12 +110,14 @@ def _event_rows(events) -> List[Dict]:
             "告警名称": e.alarm_type.value,
             "级别": SEVERITY_ZH.get(e.severity.value, e.severity.value),
             "传播层级": e.propagation_level,
+            "方向": _DIRECTION_ZH.get(e.fiber_direction, ""),
             "主告警": "是" if e.is_primary else "",
             "被抑制": "是" if e.suppressed_by else "",
             "传播链": e.chain_id or "",
             "父告警": e.parent_alarm_id or "",
             "业务": e.service_id or "",
             "时间偏移(分)": e.occur_offset_min,
+            "判决依据": _format_evidence(e.evidence),
         })
     return rows
 
@@ -105,8 +132,7 @@ def _build_ui_plan(scenario_id, target_node, target_edge, intensity,
     from generator.intervention_sampler import Intervention, InterventionPlan
     from generator.scenario_sampler import ScenarioSampler
 
-    sampler = ScenarioSampler(seed=seed)
-    random.seed(seed + 2)  # ScenarioSampler draws from the global RNG
+    sampler = ScenarioSampler(seed=seed)  # draws from its own seeded rng
 
     primary = Intervention(scenario_id=scenario_id, target_node=target_node,
                            target_edge=target_edge, intensity=intensity, role="primary")
@@ -303,17 +329,40 @@ def _render_physical_tab(state):
     else:
         st.caption("当前场景为非物理层故障，链路状态保持基线。")
 
-    st.markdown("**逐链路状态**")
-    link_rows = [{
-        "链路": l["link_id"],
-        "长度(km)": l["length_km"],
-        "跨段": l["spans"],
-        "放大器": l["amplifiers"],
-        "接收功率(dBm)": l["rx_power_dbm"],
-        "OSNR(dB)": l["osnr_db"],
-        "质量": l["quality_level"],
-        "状态": l["status"],
-    } for l in ps["links"]]
+    st.markdown("**逐链路状态（按方向）**")
+    # Stage B: each link carries per-direction sub-states; impairments land on
+    # one strand, so the two directions can differ (e.g. a single-fiber cut)
+    link_rows = []
+    for l in ps["links"]:
+        dirs = l.get("directions")
+        if dirs:
+            src, dst = l["link_id"].split("-")
+            for dname, endpoints in (("forward", f"{src} → {dst}"),
+                                     ("backward", f"{dst} → {src}")):
+                d = dirs[dname]
+                link_rows.append({
+                    "链路": l["link_id"],
+                    "方向": endpoints,
+                    "长度(km)": l["length_km"],
+                    "跨段": l["spans"],
+                    "放大器": l["amplifiers"],
+                    "接收功率(dBm)": d["rx_power_dbm"],
+                    "OSNR(dB)": d["osnr_db"],
+                    "质量": d["quality_level"],
+                    "状态": d["status"],
+                })
+        else:  # legacy snapshot without direction data
+            link_rows.append({
+                "链路": l["link_id"],
+                "方向": "—",
+                "长度(km)": l["length_km"],
+                "跨段": l["spans"],
+                "放大器": l["amplifiers"],
+                "接收功率(dBm)": l["rx_power_dbm"],
+                "OSNR(dB)": l["osnr_db"],
+                "质量": l["quality_level"],
+                "状态": l["status"],
+            })
     st.dataframe(pd.DataFrame(link_rows), use_container_width=True)
 
 
@@ -336,19 +385,10 @@ def _render_export_tab(state, seed):
     with col2:
         st.markdown("**告警 CSV（5 列兼容视图）**")
         st.caption("与数据集 CSV 相同的列格式（仅非恢复事件）")
-        from config.config import GeneratorConfig
-        collector = DataCollector(GeneratorConfig())
-        csv_events = [e for e in state["events"] if e.event_kind != "clear"]
-        step_time = datetime.now().strftime("%Y/%m/%d %H:%M")
-        records = collector.collect_from_events(
-            csv_events, "UI_Auto", step_time,
-            state["roots"][0]["root_cause_id"] if state["roots"] else None
-        )
-        csv_df = pd.DataFrame([{
-            "告警级别": r.alarm_level, "告警名称": r.alarm_name,
-            "设备": r.device, "定位信息": r.location_info,
-            "最近发生时间": r.occur_time,
-        } for r in records])
+        # CSV rows are derived from the dossier alarm entries (single
+        # serialization authority); clear events are filtered inside
+        rows = build_csv_rows(state["dossier"]["alarms"], GeneratorConfig())
+        csv_df = pd.DataFrame(rows, columns=CSV_FIELDNAMES)
         st.download_button(
             "下载告警 CSV",
             data=csv_df.to_csv(index=False, encoding="utf-8-sig"),
@@ -394,18 +434,16 @@ def run_auto_mode():
 
     if st.sidebar.button("生成拓扑", type="primary", disabled=not confirm,
                          use_container_width=True):
-        random.seed(seed)
+        rng_topo = random.Random(seed)  # explicit instance, no global reseed
         ng, sm, graph = AutoTopologyBuilder.build(
-            topo_type, node_count, connectivity, service_count=0
+            topo_type, node_count, connectivity, service_count=0, rng=rng_topo
         )
         engine = RealOTNSimulationEngine()
-        engine.network_graph = ng
-        engine.propagator.network_graph_wrapper = ng
-        engine.current_network = graph
-        engine.service_manager = sm
+        engine.load_topology(ng, sm, graph)
 
         state["engine"] = engine
         state["twin"] = PhysicalTwin(graph, seed=seed)
+        engine.set_physical_twin(state["twin"])
         state["topology_ready"] = True
         state["topology_desc"] = topo_label
         state["services_created"] = 0
@@ -424,7 +462,7 @@ def run_auto_mode():
         path_label = st.sidebar.radio("路径类型", ["长路径", "短路径"],
                                       horizontal=True, key="auto_path")
         if st.sidebar.button("创建业务", use_container_width=True):
-            random.seed(seed + 1)
+            state["engine"].set_rng(random.Random(seed + 1))  # service-path draws
             created = state["engine"].create_services(
                 service_count, path_type="long" if path_label == "长路径" else "short"
             )
@@ -482,9 +520,10 @@ def run_auto_mode():
             target_edge = list(target_value) if target_kind == "edge" else None
             plan = _build_ui_plan(scenario_id, target_node, target_edge, intensity,
                                   mode, mode_params, nodes, edges, seed)
-            random.seed(seed + 3)  # deterministic executor jitter
+            rng_run = random.Random(seed + 3)  # deterministic executor jitter + fallbacks
+            engine.set_rng(rng_run)
             events, roots, pattern, physical_state = execute_intervention_plan(
-                engine, plan, twin=state["twin"]
+                engine, plan, rng=rng_run
             )
             if events and roots:
                 state["events"] = events
@@ -498,8 +537,18 @@ def run_auto_mode():
                     step_time=datetime.now().strftime("%Y/%m/%d %H:%M"),
                     total_services=state["services_created"],
                     physical_state=physical_state,
+                    scenario_catalog=engine.propagator.active_scenarios,
                     config=GeneratorConfig(),
                 )
+                # Warn when the resolved injection point differs from what the
+                # user picked (category mismatch is silently adjusted backend-side)
+                expected = (target_node if target_node
+                            else f"{target_edge[0]}-{target_edge[1]}")
+                actual = roots[0].get("fault_object", "")
+                if actual and actual != expected:
+                    st.sidebar.warning(
+                        f"故障对象与场景类别不匹配，已自动调整注入点："
+                        f"{expected} → 实际生效 {actual}")
                 st.sidebar.success(f"仿真完成：{len(events)} 条事件，模式 {pattern['mode']}")
             else:
                 st.sidebar.error("仿真未产生告警，请更换故障对象或场景")
@@ -695,10 +744,7 @@ def run_manual_config_wizard():
                 if st.button("完成配置并生成拓扑", type="primary", key="mc_build"):
                     ng, sm = ManualTopologyBuilder.build(state)
                     engine = RealOTNSimulationEngine()
-                    engine.network_graph = ng
-                    engine.propagator.network_graph_wrapper = ng
-                    engine.current_network = ng.graph
-                    engine.service_manager = sm
+                    engine.load_topology(ng, sm)
                     state["network_graph"] = ng
                     state["real_engine"] = engine
                     state["topology_ready"] = True
@@ -761,18 +807,15 @@ def run_manual_config_wizard():
                         result = engine.execute_simulation(request)
                         if result.success:
                             state["alarms"] = result.generated_alarms
-                            # Convert to records
-                            from config.config import GeneratorConfig
-                            cfg = GeneratorConfig()
-                            collector = DataCollector(cfg)
+                            # Derive 5-column CSV rows from dossier-style
+                            # alarm entries (same projection as the exporter)
                             step_time = datetime.now().strftime("%Y/%m/%d %H:%M")
-                            records = collector.collect_from_events(
-                                result.generated_alarms,
-                                topology_id=f"Manual_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                                step_time=step_time,
-                                scenario_id=scenario_id
+                            entries = alarm_events_to_entries(
+                                result.generated_alarms, step_time
                             )
-                            state["alarm_records"] = records
+                            state["alarm_records"] = build_csv_rows(
+                                entries, GeneratorConfig()
+                            )
                             st.success(f"仿真完成！生成 {len(result.generated_alarms)} 条告警")
                         else:
                             st.error(f"仿真失败: {result.error_message}")
@@ -789,16 +832,8 @@ def run_manual_config_wizard():
                 # Alarm display
                 if state["alarm_records"]:
                     st.markdown("#### 告警结果")
-                    alarm_data = []
-                    for rec in state["alarm_records"]:
-                        alarm_data.append({
-                            "告警级别": rec.alarm_level,
-                            "告警名称": rec.alarm_name,
-                            "设备": rec.device,
-                            "定位信息": rec.location_info,
-                            "最近发生时间": rec.occur_time,
-                        })
-                    alarm_df = pd.DataFrame(alarm_data)
+                    alarm_df = pd.DataFrame(state["alarm_records"],
+                                            columns=CSV_FIELDNAMES)
                     st.dataframe(alarm_df, use_container_width=True)
 
                     # Export CSV
@@ -813,11 +848,11 @@ def run_manual_config_wizard():
                     with st.expander("查看详细告警信息"):
                         for rec in state["alarm_records"]:
                             st.markdown(f"""
-                            **{rec.alarm_name}** | **{rec.alarm_level}** | 设备: `{rec.device}`
+                            **{rec['告警名称']}** | **{rec['告警级别']}** | 设备: `{rec['设备']}`
 
-                            定位信息: `{rec.location_info}`
+                            定位信息: `{rec['定位信息']}`
 
-                            时间: {rec.occur_time}
+                            时间: {rec['最近发生时间']}
                             """)
                             st.divider()
 

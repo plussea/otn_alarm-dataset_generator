@@ -7,6 +7,7 @@ Compatible with core.network_graph.NetworkElement shelf structure.
 import streamlit as st
 from typing import Dict, List, Optional, Any
 from core.network_graph import NetworkElement, BOARD_TYPES, DevicePort
+from core.topology_builders import get_default_rack
 
 
 # Port type options mapped to typical sub_ports
@@ -23,20 +24,6 @@ ALL_LAYERS = [
     "OCh", "OTU1", "OTU2", "OTU3", "OTU4",
     "ODU0", "ODU1", "ODU2", "ODU2e", "ODU3", "ODU4"
 ]
-
-
-def get_default_rack(slot_count: int = 16) -> Dict[int, Dict[str, Any]]:
-    """
-    Return a default rack configuration with all slots initialized.
-    Default board is TNK3SLO1 (a common line/packet board).
-    """
-    return {
-        i: {
-            "board_type": "TNK3SLO1",
-            "ports": []
-        }
-        for i in range(1, slot_count + 1)
-    }
 
 
 def _slot_color(board_type: str, has_ports: bool) -> str:

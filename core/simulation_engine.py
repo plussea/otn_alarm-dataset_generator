@@ -3,7 +3,7 @@ OTN Fault Simulation Engine - Main Interface
 Provides the primary interface for running the 20 fault scenarios
 """
 
-import json
+import random
 import networkx as nx
 import time
 from typing import Dict, List, Tuple, Optional, Any
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from .enhanced_propagator import EnhancedAlarmPropagator, EnhancedAlarmEvent, FaultScenario
 from .service_manager import ServiceManager
 from .network_graph import NetworkGraph
+from .physical_twin import SCENARIO_IMPAIRMENTS
 
 
 @dataclass
@@ -24,6 +25,10 @@ class SimulationRequest:
     service_count: int = 5
     path_type: str = "long"  # "long" or "short"
     custom_parameters: Dict[str, Any] = None
+    # Fault strength multiplier (physical scenarios: scales the dB impairment)
+    intensity: float = 1.0
+    # Impairments from earlier interventions in the same step (cumulative state)
+    prior_impairments: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -41,20 +46,100 @@ class SimulationResult:
     # Actual fault injection point (ground truth for the dataset)
     target_node: Optional[str] = None
     target_edge: Optional[Tuple[str, str]] = None
+    # Physical-twin state snapshot under this request's cumulative impairments
+    # (None when no twin is attached or the scenario is non-physical)
+    physical_state: Optional[Dict[str, Any]] = None
 
 
 class OTNSimulationEngine:
     """Main OTN Fault Simulation Engine"""
 
-    def __init__(self):
-        """Initialize the simulation engine"""
-        self.service_manager = ServiceManager()
+    def __init__(self, rng: Optional[random.Random] = None):
+        """Initialize the simulation engine
+
+        rng: injectable randomness source; None falls back to the global
+        ``random`` module (legacy behavior). The same source is shared with
+        the propagator; use set_rng() to swap both after construction.
+        """
+        self.rng = rng if rng is not None else random
+        self.service_manager = ServiceManager(rng=self.rng)
         self.network_graph = NetworkGraph()
-        self.propagator = EnhancedAlarmPropagator(network_graph_wrapper=self.network_graph)
+        self.propagator = EnhancedAlarmPropagator(network_graph_wrapper=self.network_graph,
+                                                  rng=self.rng)
         self.current_network: Optional[nx.Graph] = None
+        # Optional physical twin; when set, physical scenarios derive alarms
+        # from measured link state (fault -> state -> alarm) instead of templates
+        self.physical_twin = None
+
+    def set_rng(self, rng: random.Random) -> None:
+        """Swap the randomness source for the engine and its propagator.
+
+        Callers that derive per-episode/per-step seeds use this to make the
+        reproduction chain explicit instead of reseeding the global RNG.
+        """
+        self.rng = rng
+        self.propagator.rng = rng
+
+    def set_physical_twin(self, twin) -> None:
+        """Attach (or detach, with None) the PhysicalTwin for the current topology."""
+        self.physical_twin = twin
+
+    def load_topology(self, network_graph: NetworkGraph,
+                      service_manager: ServiceManager,
+                      graph: Optional[nx.Graph] = None) -> None:
+        """
+        Assemble the engine from externally-built topology objects (UI manual
+        mode / custom builders). Sets every internal reference consistently —
+        callers must use this instead of rewiring engine internals field by
+        field (a missed field silently degrades location enrichment).
+        """
+        self.network_graph = network_graph
+        self.propagator.network_graph_wrapper = network_graph
+        self.current_network = graph if graph is not None else network_graph.graph
+        self.service_manager = service_manager
+
+    def _resolve_physical_target(self, spec: Dict[str, Any],
+                                 target_node: Optional[str],
+                                 target_edge: Optional[Tuple[str, str]],
+                                 network: nx.Graph
+                                 ) -> Tuple[Optional[str], Optional[Tuple[str, str]]]:
+        """
+        Resolve the injection point for a physical scenario so the twin and
+        the propagator see the same target. Fills whichever side is missing
+        (node -> an incident edge, edge -> an endpoint node); falls back to a
+        random choice based on the impairment kind. Logical scenarios
+        (kind "none") pass through unchanged.
+        """
+        if spec["kind"] == "none":
+            return target_node, tuple(target_edge) if target_edge else None
+
+        edges = [tuple(e) for e in network.edges()]
+        nodes = list(network.nodes())
+
+        node = target_node
+        edge = tuple(target_edge) if target_edge else None
+        if edge and edge not in edges and (edge[1], edge[0]) in edges:
+            edge = (edge[1], edge[0])
+        if edge is not None and edge not in edges:
+            edge = None
+        if node is None and edge is not None:
+            node = edge[0]
+        if edge is None and node is not None:
+            incident = [e for e in edges if node in e]
+            edge = incident[0] if incident else None
+        if node is None and edge is None:
+            if spec["kind"] in ("link_loss", "link_cut"):
+                edge = self.rng.choice(edges) if edges else None
+                node = edge[0] if edge else None
+            else:
+                node = self.rng.choice(nodes) if nodes else None
+                incident = [e for e in edges if node in e] if node else []
+                edge = incident[0] if incident else None
+        return node, edge
 
     def initialize_network(self, topology_type: str, node_count: int,
-                          connectivity_factor: float = 0.3) -> bool:
+                          connectivity_factor: float = 0.3,
+                          rng: Optional[random.Random] = None) -> bool:
         """
         Initialize the network topology
 
@@ -62,19 +147,23 @@ class OTNSimulationEngine:
             topology_type: "MESH", "RING", or "STAR"
             node_count: Number of nodes in the network
             connectivity_factor: For MESH topology (0.1-0.8)
+            rng: Per-call randomness override; None uses the engine's rng
 
         Returns:
             True if successful, False otherwise
         """
+        r = rng if rng is not None else self.rng
         try:
             if topology_type == "MESH":
                 self.current_network = self.network_graph.create_random_mesh_topology(
-                    node_count, connectivity_factor
+                    node_count, connectivity_factor, rng=r
                 )
             elif topology_type == "RING":
-                self.current_network = self.network_graph.create_ring_topology(node_count)
+                self.current_network = self.network_graph.create_ring_topology(node_count, rng=r)
             elif topology_type == "STAR":
-                self.current_network = self.network_graph.create_star_topology(node_count)
+                self.current_network = self.network_graph.create_star_topology(node_count, rng=r)
+            elif topology_type == "LINEAR":
+                self.current_network = self.network_graph.create_linear_topology(node_count, rng=r)
             else:
                 print(f"Error: Unknown topology type {topology_type}")
                 return False
@@ -108,7 +197,7 @@ class OTNSimulationEngine:
         for i in range(service_count):
             long_path = (path_type == "long")
             service = self.service_manager.create_random_service(
-                self.current_network, long_path=long_path
+                self.current_network, long_path=long_path, rng=self.rng
             )
             if service:
                 created_count += 1
@@ -170,17 +259,48 @@ class OTNSimulationEngine:
             # Get scenario info
             scenario = self.propagator.active_scenarios[request.scenario_id]
 
+            # Phase 3: physical scenarios derive alarms from measured link
+            # state (fault -> state -> alarm). The engine computes the twin
+            # state under cumulative impairments and hands the propagator a
+            # physical context; without a twin, templates replay as before.
+            physical_context = None
+            physical_state = None
+            target_node, target_edge = request.target_node, request.target_edge
+            if (self.physical_twin is not None
+                    and request.scenario_id in SCENARIO_IMPAIRMENTS):
+                spec = SCENARIO_IMPAIRMENTS[request.scenario_id]
+                target_node, target_edge = self._resolve_physical_target(
+                    spec, target_node, target_edge, network
+                )
+                impairments = list(request.prior_impairments or [])
+                impairments.append({
+                    "scenario_id": request.scenario_id,
+                    "target_node": target_node,
+                    "target_edge": target_edge,
+                    "intensity": request.intensity,
+                })
+                physical_state = self.physical_twin.compute_state(impairments)
+                physical_context = self.physical_twin.extract_context(
+                    physical_state, request.scenario_id, target_node, target_edge
+                )
+                if not physical_context:
+                    physical_context = None
+                elif physical_context.get("representative_edge"):
+                    # node_tx faults (e.g. S03/S06) surface on the worst
+                    # affected incident link for propagation purposes
+                    target_edge = physical_context["representative_edge"]
+
             # Execute the scenario
             generated_alarms = self.propagator.simulate_scenario(
                 request.scenario_id, network, self.service_manager,
-                request.target_node, request.target_edge
+                target_node, target_edge, physical_context=physical_context
             )
 
             # Calculate statistics
             execution_time = time.time() - start_time
             affected_services = len(set(alarm.service_id for alarm in generated_alarms if alarm.service_id))
             affected_nodes = len(set(alarm.node_id for alarm in generated_alarms))
-            statistics = self.propagator.get_alarm_statistics()
+            statistics = self.propagator.get_alarm_statistics(generated_alarms)
 
             print(f"\n{'='*60}")
             print(f"SIMULATION COMPLETED: {request.scenario_id}")
@@ -200,7 +320,8 @@ class OTNSimulationEngine:
                 statistics=statistics,
                 success=True,
                 target_node=self.propagator.last_injection.get("target_node"),
-                target_edge=self.propagator.last_injection.get("target_edge")
+                target_edge=self.propagator.last_injection.get("target_edge"),
+                physical_state=physical_state
             )
 
         except Exception as e:
@@ -217,273 +338,7 @@ class OTNSimulationEngine:
                 error_message=str(e)
             )
 
-    def execute_all_scenarios(self, network_graph: nx.Graph = None,
-                             service_count: int = 5) -> List[SimulationResult]:
-        """
-        Execute all 20 scenarios
-
-        Args:
-            network_graph: Optional network graph to use
-            service_count: Number of services to create
-
-        Returns:
-            List of SimulationResult objects
-        """
-        print(f"\n{'='*80}")
-        print("EXECUTING ALL 20 FAULT SCENARIOS")
-        print(f"{'='*80}")
-
-        results = []
-
-        # Use provided network or current network
-        network = network_graph or self.current_network
-        if not network:
-            print("Error: No network available")
-            return results
-
-        # Create services if needed
-        if service_count > 0:
-            self.create_services(service_count, "long")
-
-        # Execute each scenario
-        for scenario_id in sorted(self.propagator.active_scenarios.keys()):
-            request = SimulationRequest(
-                scenario_id=scenario_id,
-                network_graph=network,
-                service_count=0  # Services already created
-            )
-
-            result = self.execute_simulation(request)
-            results.append(result)
-
-            # Small delay between scenarios
-            time.sleep(0.5)
-
-        print(f"\n{'='*80}")
-        print(f"ALL SCENARIOS COMPLETED")
-        print(f"Total Scenarios: {len(results)}")
-        print(f"Successful: {sum(1 for r in results if r.success)}")
-        print(f"Failed: {sum(1 for r in results if not r.success)}")
-        print(f"Total Alarms: {sum(len(r.generated_alarms) for r in results)}")
-        print(f"{'='*80}\n")
-
-        return results
-
-    def get_scenario_info(self, scenario_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Get information about a specific scenario
-
-        Args:
-            scenario_id: ID of the scenario (S01-S20)
-
-        Returns:
-            Dictionary with scenario information or None if not found
-        """
-        if scenario_id not in self.propagator.active_scenarios:
-            return None
-
-        scenario = self.propagator.active_scenarios[scenario_id]
-        return {
-            "id": scenario.scenario_id,
-            "name": scenario.name,
-            "root_cause": scenario.root_cause,
-            "primary_alarms": [alarm.value for alarm in scenario.primary_alarms],
-            "derivative_alarms": [alarm.value for alarm in scenario.derivative_alarms],
-            "logic_rule": scenario.logic_rule
-        }
-
     def list_all_scenarios(self) -> List[Dict[str, Any]]:
         """Get information about all available scenarios"""
         return self.propagator.get_scenario_list()
 
-    def export_simulation_results(self, results: List[SimulationResult],
-                                 format: str = "json") -> str:
-        """
-        Export simulation results
-
-        Args:
-            results: List of SimulationResult objects
-            format: "json" or "csv"
-
-        Returns:
-            Exported data as string
-        """
-        if format == "json":
-            export_data = {
-                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "summary": {
-                    "total_scenarios": len(results),
-                    "successful_scenarios": sum(1 for r in results if r.success),
-                    "total_alarms": sum(len(r.generated_alarms) for r in results),
-                    "total_execution_time": sum(r.execution_time for r in results)
-                },
-                "scenarios": []
-            }
-
-            for result in results:
-                scenario_data = {
-                    "scenario_id": result.scenario_id,
-                    "scenario_name": result.scenario_name,
-                    "success": result.success,
-                    "execution_time": result.execution_time,
-                    "generated_alarms": len(result.generated_alarms),
-                    "affected_services": result.affected_services,
-                    "affected_nodes": result.affected_nodes,
-                    "statistics": result.statistics,
-                    "error_message": result.error_message
-                }
-
-                # Add alarm details
-                if result.generated_alarms:
-                    scenario_data["alarms"] = [alarm.to_dict() for alarm in result.generated_alarms]
-
-                export_data["scenarios"].append(scenario_data)
-
-            return json.dumps(export_data, indent=2, ensure_ascii=False)
-
-        elif format == "csv":
-            # Generate CSV data
-            csv_lines = []
-            csv_lines.append("scenario_id,scenario_name,success,execution_time,generated_alarms,affected_services,affected_nodes")
-
-            for result in results:
-                csv_lines.append(f"{result.scenario_id},{result.scenario_name},{result.success},"
-                               f"{result.execution_time:.3f},{len(result.generated_alarms)},"
-                               f"{result.affected_services},{result.affected_nodes}")
-
-            # Add alarm details
-            csv_lines.append("")
-            csv_lines.append("timestamp,scenario_id,alarm_code,alarm_type,node_id,severity,cause,service_id,edge,is_primary,propagation_level")
-
-            for result in results:
-                for alarm in result.generated_alarms:
-                    csv_lines.append(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(alarm.timestamp))},"
-                                   f"{result.scenario_id},{alarm.alarm_code},{alarm.alarm_type.value},"
-                                   f"{alarm.node_id},{alarm.severity.value},\"{alarm.cause}\","
-                                   f"{alarm.service_id or ''},{alarm.edge if alarm.edge else ''},"
-                                   f"{alarm.is_primary},{alarm.propagation_level}")
-
-            return "\n".join(csv_lines)
-
-        else:
-            raise ValueError(f"Unsupported export format: {format}")
-
-    def reset_simulation(self):
-        """Reset the simulation state"""
-        self.propagator.reset_simulation()
-        self.service_manager.clear_all_services()
-        print("Simulation state reset")
-
-    def get_network_status(self) -> Dict[str, Any]:
-        """Get current network status"""
-        if not self.current_network:
-            return {"status": "No network initialized"}
-
-        return {
-            "status": "Network ready",
-            "node_count": self.current_network.number_of_nodes(),
-            "edge_count": self.current_network.number_of_edges(),
-            "service_count": len(self.service_manager.get_all_services()),
-            "active_alarms": len(self.propagator.alarm_log),
-            "topology": "Unknown"  # Could be enhanced to track topology type
-        }
-
-    def get_service_paths(self) -> List[Dict[str, Any]]:
-        """Get information about all service paths"""
-        services = []
-        for service in self.service_manager.get_all_services():
-            services.append({
-                "service_id": service.service_id,
-                "source": service.source,
-                "target": service.target,
-                "path": service.path_sequence,
-                "path_length": len(service.path_sequence),
-                "status": service.status,
-                "edges": service.get_edges()
-            })
-        return services
-
-
-# CLI Interface for direct scenario execution
-class OTNSimulationCLI:
-    """Command-line interface for the OTN simulation engine"""
-
-    def __init__(self):
-        self.engine = OTNSimulationEngine()
-
-    def run_scenario(self, scenario_id: str, topology: str = "MESH",
-                     nodes: int = 8, services: int = 5):
-        """Run a specific scenario"""
-        print(f"Running scenario {scenario_id}...")
-
-        # Initialize network
-        if not self.engine.initialize_network(topology, nodes):
-            return
-
-        # Execute scenario
-        request = SimulationRequest(
-            scenario_id=scenario_id,
-            service_count=services
-        )
-
-        result = self.engine.execute_simulation(request)
-
-        # Print results
-        if result.success:
-            print(f"SUCCESS: Scenario {result.scenario_id} completed successfully")
-            print(f"   Generated {len(result.generated_alarms)} alarms")
-            print(f"   Affected {result.affected_services} services")
-            print(f"   Execution time: {result.execution_time:.2f}s")
-        else:
-            print(f"FAILED: Scenario {result.scenario_id} failed: {result.error_message}")
-
-        return result
-
-    def run_all_scenarios(self, topology: str = "MESH", nodes: int = 8, services: int = 5):
-        """Run all 20 scenarios"""
-        print(f"Running all 20 scenarios with {nodes} nodes and {services} services...")
-
-        # Initialize network
-        if not self.engine.initialize_network(topology, nodes):
-            return []
-
-        # Execute all scenarios
-        results = self.engine.execute_all_scenarios(service_count=services)
-
-        # Print summary
-        successful = sum(1 for r in results if r.success)
-        total_alarms = sum(len(r.generated_alarms) for r in results)
-        total_time = sum(r.execution_time for r in results)
-
-        print(f"\nEXECUTION SUMMARY:")
-        print(f"   Successful scenarios: {successful}/{len(results)}")
-        print(f"   Total alarms generated: {total_alarms}")
-        print(f"   Total execution time: {total_time:.2f}s")
-        print(f"   Average alarms per scenario: {total_alarms/len(results):.1f}")
-
-        return results
-
-    def list_scenarios(self):
-        """List all available scenarios"""
-        scenarios = self.engine.list_all_scenarios()
-        print("\nAVAILABLE SCENARIOS:")
-        print(f"{'ID':<6} {'Name':<25} {'Primary Alarms':<20}")
-        print("-" * 60)
-
-        for scenario in scenarios:
-            primary_str = ", ".join(scenario["primary_alarms"][:2])  # Show first 2
-            if len(scenario["primary_alarms"]) > 2:
-                primary_str += "..."
-            print(f"{scenario['id']:<6} {scenario['name']:<25} {primary_str:<20}")
-
-
-if __name__ == "__main__":
-    # Example usage
-    cli = OTNSimulationCLI()
-    cli.list_scenarios()
-
-    # Run a single scenario
-    cli.run_scenario("S01", topology="MESH", nodes=8, services=3)
-
-    # Run all scenarios (uncomment to test)
-    # results = cli.run_all_scenarios(topology="MESH", nodes=6, services=3)

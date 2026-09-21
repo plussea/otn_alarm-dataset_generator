@@ -9,11 +9,6 @@ import math
 from typing import Dict, List, Tuple, Optional, Any
 from dataclasses import dataclass, field
 
-import sys
-import os
-
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-
 BOARD_TYPES = [
     "K1UNQ2", "K1QN2", "K1SL16", "K1SL64",
     "K1EL4", "K1EL16", "TNG1SL16", "TNG1SL64",
@@ -109,12 +104,18 @@ class NetworkElement:
         self.ne_id = ne_id
         self.shelves: Dict[int, Dict[str, Any]] = {}
 
-    def add_shelf(self, shelf_num: int, slots: List[int], board_types: List[str]):
-        """Pre-populate a shelf with slot->board mapping."""
+    def add_shelf(self, shelf_num: int, slots: List[int], board_types: List[str],
+                  rng: Optional[random.Random] = None):
+        """Pre-populate a shelf with slot->board mapping.
+
+        rng: injectable randomness source; when None, falls back to the
+        global ``random`` module (legacy behavior).
+        """
+        r = rng if rng is not None else random
         self.shelves[shelf_num] = {
             "slots": {
                 slot: {
-                    "board_type": random.choice(board_types),
+                    "board_type": r.choice(board_types),
                     "ports": []
                 }
                 for slot in slots
@@ -159,10 +160,6 @@ class Node:
     network_element: Optional[NetworkElement] = None
 
 
-# Backward-compatibility alias (not used internally)
-Link = OpticalSpan
-
-
 class NetworkGraph:
     """Manages the OTN network topology and graph operations"""
 
@@ -173,22 +170,26 @@ class NetworkGraph:
         self.links: Dict[str, OpticalSpan] = {}
         self.topology_type = "MESH"
 
-    def _init_node_ne(self, node: Node):
+    def _init_node_ne(self, node: Node, rng: Optional[random.Random] = None):
         """Initialize NetworkElement for a node with standard shelves."""
         node.network_element = NetworkElement(ne_id=node.node_id)
-        node.network_element.add_shelf(0, list(range(1, 17)), BOARD_TYPES)
+        node.network_element.add_shelf(0, list(range(1, 17)), BOARD_TYPES, rng=rng)
 
-    def create_random_mesh_topology(self, num_nodes: int = 10, connectivity: float = 0.4) -> nx.Graph:
+    def create_random_mesh_topology(self, num_nodes: int = 10, connectivity: float = 0.4,
+                                    rng: Optional[random.Random] = None) -> nx.Graph:
         """
         Create a random mesh topology
 
         Args:
             num_nodes: Number of nodes in the network
             connectivity: Connectivity factor (0.1 to 1.0)
+            rng: Injectable randomness source; None falls back to the global
+                ``random`` module (legacy behavior)
 
         Returns:
             NetworkX Graph object
         """
+        r = rng if rng is not None else random
         print(f"Creating random mesh topology with {num_nodes} nodes...")
 
         # Clear existing graph
@@ -197,17 +198,17 @@ class NetworkGraph:
         self.links.clear()
 
         # Create random geographic positions
-        positions = self._generate_random_positions(num_nodes)
+        positions = self._generate_random_positions(num_nodes, rng=r)
 
         # Create nodes
         for i in range(num_nodes):
             node_id = f"N{i+1}"
-            node_type = random.choice(["OADM", "OXC", "ROADM"])
+            node_type = r.choice(["OADM", "OXC", "ROADM"])
             location = positions[i]
-            capacity = random.choice([40, 80, 96])  # DWDM channels
+            capacity = r.choice([40, 80, 96])  # DWDM channels
 
             node = Node(node_id, node_type, location, capacity)
-            self._init_node_ne(node)
+            self._init_node_ne(node, rng=r)
             self.nodes[node_id] = node
 
             # Add to NetworkX graph
@@ -228,7 +229,7 @@ class NetworkGraph:
         max_attempts = target_edges * 3
 
         while edge_count < target_edges and attempts < max_attempts:
-            node1, node2 = random.sample(list(self.nodes.keys()), 2)
+            node1, node2 = r.sample(list(self.nodes.keys()), 2)
 
             # Check if edge already exists
             if not self.graph.has_edge(node1, node2):
@@ -239,11 +240,11 @@ class NetworkGraph:
 
                 # Skip if distance is too short (same location) or too long (>2000km)
                 if 10 < distance < 2000:
-                    fiber_type = random.choice(["G.652", "G.655", "G.657"])
-                    link_capacity = random.choice([2, 4, 8])  # Number of fiber pairs
+                    fiber_type = r.choice(["G.652", "G.655", "G.657"])
+                    link_capacity = r.choice([2, 4, 8])  # Number of fiber pairs
                     span_id = f"L{edge_count+1:03d}"
-                    tx_core = random.randint(1, 12)
-                    rx_core = random.randint(13, 24)
+                    tx_core = r.randint(1, 12)
+                    rx_core = r.randint(13, 24)
 
                     span = OpticalSpan(
                         span_id=span_id,
@@ -290,17 +291,20 @@ class NetworkGraph:
         # Ensure the graph is connected
         if not nx.is_connected(self.graph):
             print("Warning: Graph is not connected. Adding minimal connections...")
-            self._ensure_connectivity()
+            self._ensure_connectivity(rng=r)
 
         self.topology_type = "MESH"
         return self.graph
 
-    def create_ring_topology(self, num_nodes: int = 8) -> nx.Graph:
+    def create_ring_topology(self, num_nodes: int = 8,
+                             rng: Optional[random.Random] = None) -> nx.Graph:
         """
         Create a ring topology
 
         Args:
             num_nodes: Number of nodes in the ring
+            rng: Injectable randomness source (used for shelf board types);
+                None falls back to the global ``random`` module
 
         Returns:
             NetworkX Graph object
@@ -325,7 +329,7 @@ class NetworkGraph:
             capacity = 80
 
             node = Node(node_id, node_type, location, capacity)
-            self._init_node_ne(node)
+            self._init_node_ne(node, rng=rng)
             self.nodes[node_id] = node
 
             # Add to NetworkX graph
@@ -390,16 +394,20 @@ class NetworkGraph:
         self.topology_type = "RING"
         return self.graph
 
-    def create_star_topology(self, num_nodes: int = 9) -> nx.Graph:
+    def create_star_topology(self, num_nodes: int = 9,
+                             rng: Optional[random.Random] = None) -> nx.Graph:
         """
         Create a star topology with central hub
 
         Args:
             num_nodes: Total number of nodes (including hub)
+            rng: Injectable randomness source; None falls back to the global
+                ``random`` module (legacy behavior)
 
         Returns:
             NetworkX Graph object
         """
+        r = rng if rng is not None else random
         print(f"Creating star topology with {num_nodes} nodes...")
 
         # Clear existing graph
@@ -410,7 +418,7 @@ class NetworkGraph:
         # Create central hub
         hub_id = "HUB"
         hub_node = Node(hub_id, "OXC", (40.0, -100.0), 96)
-        self._init_node_ne(hub_node)
+        self._init_node_ne(hub_node, rng=r)
         self.nodes[hub_id] = hub_node
 
         self.graph.add_node(hub_id, **{
@@ -423,17 +431,17 @@ class NetworkGraph:
         # Create spoke nodes
         for i in range(num_nodes - 1):
             node_id = f"N{i+1}"
-            node_type = random.choice(["OADM", "ROADM"])
+            node_type = r.choice(["OADM", "ROADM"])
 
             # Create positions around the hub
             angle = 2 * math.pi * i / (num_nodes - 1)
             lat = 40.0 + 8.0 * math.cos(angle)
             lon = -100.0 + 12.0 * math.sin(angle)
             location = (lat, lon)
-            capacity = random.choice([40, 80])
+            capacity = r.choice([40, 80])
 
             node = Node(node_id, node_type, location, capacity)
-            self._init_node_ne(node)
+            self._init_node_ne(node, rng=r)
             self.nodes[node_id] = node
 
             # Add to NetworkX graph
@@ -448,9 +456,9 @@ class NetworkGraph:
             distance = self._calculate_distance(40.0, -100.0, lat, lon)
             span_id = f"L{i+1:03d}"
             fiber_type = "G.655"
-            link_capacity = random.choice([2, 4])
-            tx_core = random.randint(1, 12)
-            rx_core = random.randint(13, 24)
+            link_capacity = r.choice([2, 4])
+            tx_core = r.randint(1, 12)
+            rx_core = r.randint(13, 24)
 
             span = OpticalSpan(
                 span_id=span_id,
@@ -491,16 +499,20 @@ class NetworkGraph:
         self.topology_type = "STAR"
         return self.graph
 
-    def create_linear_topology(self, num_nodes: int = 10) -> nx.Graph:
+    def create_linear_topology(self, num_nodes: int = 10,
+                               rng: Optional[random.Random] = None) -> nx.Graph:
         """
         Create a linear chain topology
 
         Args:
             num_nodes: Number of nodes in the chain
+            rng: Injectable randomness source; None falls back to the global
+                ``random`` module (legacy behavior)
 
         Returns:
             NetworkX Graph object
         """
+        r = rng if rng is not None else random
         print(f"Creating linear topology with {num_nodes} nodes...")
 
         # Clear existing graph
@@ -509,17 +521,17 @@ class NetworkGraph:
         self.links.clear()
 
         # Create random geographic positions
-        positions = self._generate_random_positions(num_nodes)
+        positions = self._generate_random_positions(num_nodes, rng=r)
 
         # Create nodes
         for i in range(num_nodes):
             node_id = f"N{i+1}"
             node_type = "OADM" if i in [0, num_nodes - 1] else "OLA"
             location = positions[i]
-            capacity = random.choice([40, 80, 96])
+            capacity = r.choice([40, 80, 96])
 
             node = Node(node_id, node_type, location, capacity)
-            self._init_node_ne(node)
+            self._init_node_ne(node, rng=r)
             self.nodes[node_id] = node
 
             self.graph.add_node(node_id, **{
@@ -582,8 +594,10 @@ class NetworkGraph:
         self.topology_type = "LINEAR"
         return self.graph
 
-    def _generate_random_positions(self, num_nodes: int) -> List[Tuple[float, float]]:
+    def _generate_random_positions(self, num_nodes: int,
+                                   rng: Optional[random.Random] = None) -> List[Tuple[float, float]]:
         """Generate random geographic positions within a reasonable range"""
+        r = rng if rng is not None else random
         positions = []
 
         # Define a bounding box (roughly continental US)
@@ -591,8 +605,8 @@ class NetworkGraph:
         min_lon, max_lon = -125.0, -66.0
 
         for _ in range(num_nodes):
-            lat = random.uniform(min_lat, max_lat)
-            lon = random.uniform(min_lon, max_lon)
+            lat = r.uniform(min_lat, max_lat)
+            lon = r.uniform(min_lon, max_lon)
             positions.append((lat, lon))
 
         return positions
@@ -623,8 +637,9 @@ class NetworkGraph:
 
         return round(distance, 2)
 
-    def _ensure_connectivity(self):
+    def _ensure_connectivity(self, rng: Optional[random.Random] = None):
         """Ensure the graph is connected by adding minimal connections"""
+        r = rng if rng is not None else random
         components = list(nx.connected_components(self.graph))
 
         while len(components) > 1:
@@ -658,8 +673,8 @@ class NetworkGraph:
                 span_id = f"L{len(self.links)+1:03d}"
                 fiber_type = "G.652"
                 link_capacity = 2
-                tx_core = random.randint(1, 12)
-                rx_core = random.randint(13, 24)
+                tx_core = r.randint(1, 12)
+                rx_core = r.randint(13, 24)
 
                 span = OpticalSpan(
                     span_id=span_id,
@@ -710,52 +725,6 @@ class NetworkGraph:
         """Get the NetworkElement for a given node ID."""
         node = self.nodes.get(node_id)
         return node.network_element if node else None
-
-    def get_all_edges(self) -> List[Tuple[str, str]]:
-        """Get all edges in the graph"""
-        return list(self.graph.edges())
-
-    def get_edge_weight(self, edge: Tuple[str, str]) -> float:
-        """Get the weight (distance) of an edge"""
-        if self.graph.has_edge(edge[0], edge[1]):
-            return self.graph[edge[0]][edge[1]].get('distance', 1.0)
-        return float('inf')
-
-    def get_edge_info(self, edge: Tuple[str, str]) -> Dict[str, Any]:
-        """Get detailed information about an edge"""
-        if self.graph.has_edge(edge[0], edge[1]):
-            return self.graph[edge[0]][edge[1]]
-        return {}
-
-    def get_node_info(self, node_id: str) -> Dict[str, Any]:
-        """Get detailed information about a node"""
-        if node_id in self.graph.nodes:
-            return self.graph.nodes[node_id]
-        return {}
-
-    def get_network_statistics(self) -> Dict[str, Any]:
-        """Get network topology statistics"""
-        return {
-            "topology_type": self.topology_type,
-            "num_nodes": self.graph.number_of_nodes(),
-            "num_edges": self.graph.number_of_edges(),
-            "is_connected": nx.is_connected(self.graph),
-            "average_degree": sum(dict(self.graph.degree()).values()) / self.graph.number_of_nodes() if self.graph.number_of_nodes() > 0 else 0,
-            "diameter": nx.diameter(self.graph) if nx.is_connected(self.graph) else "N/A",
-            "average_path_length": nx.average_shortest_path_length(self.graph) if nx.is_connected(self.graph) else "N/A",
-            "total_fiber_length": sum(self.graph[edge[0]][edge[1]].get('distance', 0) for edge in self.graph.edges())
-        }
-
-    def find_shortest_path(self, source: str, target: str) -> List[str]:
-        """Find shortest path between two nodes"""
-        try:
-            return nx.shortest_path(self.graph, source=source, target=target)
-        except nx.NetworkXNoPath:
-            return []
-
-    def validate_edge(self, edge: Tuple[str, str]) -> bool:
-        """Validate if an edge exists in the network"""
-        return self.graph.has_edge(edge[0], edge[1])
 
     def __str__(self) -> str:
         return f"NetworkGraph: {self.graph.number_of_nodes()} nodes, {self.graph.number_of_edges()} edges, {self.topology_type} topology"

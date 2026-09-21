@@ -8,9 +8,6 @@ import json
 import os
 from typing import List, Dict, Any
 
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from config.config import GeneratorConfig
 
 

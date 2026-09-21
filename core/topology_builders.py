@@ -3,8 +3,10 @@ Topology builders for creating NetworkGraph + ServiceManager
 from various input sources (manual state, auto-generated params).
 """
 
+import random
+
 import networkx as nx
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Optional, Tuple
 
 from .network_graph import (
     NetworkGraph,
@@ -17,7 +19,7 @@ from .network_graph import (
 from .service_manager import ServicePath, ServiceManager
 
 
-def _default_rack(slot_count: int = 16) -> Dict[int, Dict[str, Any]]:
+def get_default_rack(slot_count: int = 16) -> Dict[int, Dict[str, Any]]:
     """Return a default rack configuration with all slots initialized."""
     return {
         i: {
@@ -32,13 +34,16 @@ class ManualTopologyBuilder:
     """Build NetworkGraph and ServiceManager from manual configuration state."""
 
     @staticmethod
-    def build(state: Dict[str, Any]) -> Tuple[NetworkGraph, ServiceManager]:
+    def build(state: Dict[str, Any],
+              rng: Optional[random.Random] = None) -> Tuple[NetworkGraph, ServiceManager]:
         """
         Build real NetworkGraph and ServiceManager from manual configuration.
 
         Args:
             state: Manual configuration state dict with keys:
                    'nodes', 'spans', 'services', 'wavelength_usage', 'odu4_usage'
+            rng: Injectable randomness source (used for default shelf board
+                 types); None falls back to the global ``random`` module
 
         Returns:
             (network_graph, service_manager)
@@ -63,9 +68,9 @@ class ManualTopologyBuilder:
             )
             real_node.network_element = NetworkElement(ne_id=node_id)
 
-            rack_config = info.get("rack_config", _default_rack())
+            rack_config = info.get("rack_config", get_default_rack())
             slots = list(rack_config.keys())
-            real_node.network_element.add_shelf(0, slots, BOARD_TYPES)
+            real_node.network_element.add_shelf(0, slots, BOARD_TYPES, rng=rng)
 
             # Overwrite slot contents to match manual config exactly
             for slot_num, slot_data in rack_config.items():
@@ -172,6 +177,7 @@ class AutoTopologyBuilder:
         connectivity_factor: float = 0.3,
         service_count: int = 5,
         path_type: str = "long",
+        rng: Optional[random.Random] = None,
     ) -> Tuple[NetworkGraph, ServiceManager, nx.Graph]:
         """
         Build a random network topology with services.
@@ -182,23 +188,25 @@ class AutoTopologyBuilder:
             connectivity_factor: For MESH only (0.1-0.8)
             service_count: Number of services to create
             path_type: "long" or "short" path preference
+            rng: Injectable randomness source; None falls back to the global
+                ``random`` module (legacy behavior)
 
         Returns:
             (network_graph, service_manager, nx_graph)
         """
         ng = NetworkGraph()
         if topology_type == "MESH":
-            graph = ng.create_random_mesh_topology(node_count, connectivity_factor)
+            graph = ng.create_random_mesh_topology(node_count, connectivity_factor, rng=rng)
         elif topology_type == "RING":
-            graph = ng.create_ring_topology(node_count)
+            graph = ng.create_ring_topology(node_count, rng=rng)
         elif topology_type == "STAR":
-            graph = ng.create_star_topology(node_count)
+            graph = ng.create_star_topology(node_count, rng=rng)
         elif topology_type == "LINEAR":
-            graph = ng.create_linear_topology(node_count)
+            graph = ng.create_linear_topology(node_count, rng=rng)
         else:
             raise ValueError(f"Unknown topology type: {topology_type}")
 
-        sm = ServiceManager()
+        sm = ServiceManager(rng=rng)
         sm.clear_all_services()
         for _ in range(service_count):
             sm.create_random_service(graph, long_path=(path_type == "long"))

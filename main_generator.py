@@ -10,11 +10,8 @@ Each Episode has a unique topology, and each Step has:
 
 import argparse
 import random
-import sys
 import os
 from typing import List, Dict, Any
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from config.config import GeneratorConfig, DEFAULT_CONFIG, ensure_dirs
 from generator.topology_generator import TopologyGenerator
@@ -23,7 +20,6 @@ from generator.scenario_sampler import ScenarioSampler
 from generator.intervention_sampler import InterventionSampler
 from generator.intervention_executor import execute_intervention_plan
 from generator.calibration import load_calibration_profile
-from generator.data_collector import DataCollector
 from generator.alarm_exporter import AlarmExporter
 from generator.truth_builder import build_step_dossier
 from generator.dossier_exporter import DossierExporter
@@ -58,11 +54,12 @@ class AlarmSampleGenerator:
         self.topology_generator = TopologyGenerator(self.config)
         self.time_generator = TimeGenerator(
             self.config.start_time_str,
-            self.config.step_intervals
+            self.config.step_intervals,
+            seed=self.config.seed
         )
         self.scenario_sampler = ScenarioSampler(seed=self.config.seed)
-        self.intervention_sampler = InterventionSampler(self.config, self.scenario_sampler)
-        self.data_collector = DataCollector(self.config)
+        self.intervention_sampler = InterventionSampler(self.config, self.scenario_sampler,
+                                                        seed=self.config.seed)
         self.alarm_exporter = AlarmExporter(self.config)
         self.dossier_exporter = DossierExporter(self.config)
         self.benchmark_exporter = BenchmarkExporter(self.config)
@@ -79,8 +76,11 @@ class AlarmSampleGenerator:
             self.intervention_sampler.scenario_weights = \
                 self.calibration_profile.scenario_weights
 
-        # Random seed for reproducibility
-        random.seed(self.config.seed)
+        # Reproducibility note: no global random.seed() anywhere. Seed chain:
+        #   episode_seed = config.seed + episode_idx   (topology, services, twin)
+        #   step_seed    = episode_seed * 1000 + (step_idx + 1)  (sampling, engine, executor)
+        # Each stage draws from its own random.Random instance derived above,
+        # so a step is replayable from the step_seed recorded in its dossier.
 
     def _build_alarm_scenario_map(self) -> Dict[str, str]:
         """Map alarm names to their owning scenario id (for calibration fitting)."""
@@ -113,8 +113,9 @@ class AlarmSampleGenerator:
         print(f"Configuration: {episode_count} Episodes × {steps_per_episode} Steps")
         print("=" * 50)
 
-        all_records = []
         all_step_dossiers = []
+        summary_steps = []  # (episode_idx, step_idx, alarm_entries), 1-based
+        total_records = 0
         topology_files = []
         episodes_generated = 0
 
@@ -123,18 +124,22 @@ class AlarmSampleGenerator:
             print(f"\nEpisode {episode_idx + 1}/{episode_count}:")
             print("-" * 30)
 
-            # Derived seed per episode for reproducibility
+            # Derived seed per episode for reproducibility; the episode rng
+            # drives topology creation, service creation and the physical twin
             episode_seed = self.config.seed + episode_idx
-            random.seed(episode_seed)
+            rng_episode = random.Random(episode_seed)
 
             # Step 1: Create and save topology
-            graph, topology_id, topology_info = self.topology_generator.create_topology()
+            graph, topology_id, topology_info = self.topology_generator.create_topology(
+                rng=rng_episode
+            )
             topology_file = self.topology_generator.save_topology_json(topology_info)
             topology_files.append(topology_file)
 
             print(f"  Topology: {topology_id} ({topology_info['node_num']} nodes)")
 
             # Step 2: Initialize network and create services
+            self.simulation_engine.set_rng(rng_episode)
             success = self.simulation_engine.initialize_network(
                 topology_info["type"],
                 topology_info["node_num"],
@@ -153,7 +158,8 @@ class AlarmSampleGenerator:
             )
             print(f"  Created {services_created} long-path services")
 
-            # Phase 3: build the physical twin for this episode's topology
+            # Phase 3: attach the physical twin for this episode's topology;
+            # the engine derives physical-scenario alarms from its state
             physical_twin = None
             if self.config.physical_twin_enabled:
                 physical_twin = PhysicalTwin(
@@ -161,19 +167,32 @@ class AlarmSampleGenerator:
                     tx_power_dbm=self.config.twin_tx_power_dbm,
                     link_length_range_km=self.config.twin_link_length_range_km,
                     span_length_km=self.config.twin_span_length_km,
-                    seed=episode_seed
+                    seed=episode_seed,
+                    channel_count=self.config.twin_channel_count,
+                    gain_tilt_db=self.config.twin_gain_tilt_db,
+                    channel_variation_db=self.config.twin_channel_variation_db,
+                    cascade_max_depth=self.config.twin_cascade_max_depth,
+                    cascade_osnr_decay=self.config.twin_cascade_osnr_decay,
+                    measurement_noise_std_db=self.config.measurement_noise_std_db,
+                    measurement_quant_step_db=self.config.measurement_quant_step_db
                 )
+            self.simulation_engine.set_physical_twin(physical_twin)
 
             # Step 3: Execute Steps for this Episode
-            episode_records = []
             episode_dossiers = []
 
             for step_idx in range(steps_per_episode):
                 print(f"  Step {step_idx + 1}/{steps_per_episode}")
 
-                # Derived seed per step: every step is replayable from its dossier
+                # Derived seed per step: every step is replayable from its dossier.
+                # The step rng drives intervention sampling, engine-side target
+                # resolution and executor jitter (single shared instance, so the
+                # draw order is fixed).
                 step_seed = episode_seed * 1000 + (step_idx + 1)
-                random.seed(step_seed)
+                rng_step = random.Random(step_seed)
+                self.intervention_sampler.rng = rng_step
+                self.scenario_sampler.rng = rng_step
+                self.simulation_engine.set_rng(rng_step)
 
                 # Generate step time
                 step_time = self.time_generator.next_step_time()
@@ -190,25 +209,14 @@ class AlarmSampleGenerator:
 
                 events, roots, pattern_meta, physical_state = execute_intervention_plan(
                     self.simulation_engine, plan,
-                    twin=physical_twin,
-                    calibration=self.calibration_profile
+                    calibration=self.calibration_profile,
+                    rng=rng_step,
+                    config=self.config
                 )
 
                 if events and roots:
-                    # CSV keeps only non-clear events for legacy compatibility
-                    csv_events = [e for e in events if e.event_kind != "clear"]
-
-                    # Collect and transform alarm events
-                    records = self.data_collector.collect_from_events(
-                        csv_events,
-                        topology_id,
-                        formatted_time,
-                        roots[0]["root_cause_id"]
-                    )
-
-                    episode_records.append(records)
-
-                    # Build the ground-truth dossier for this step
+                    # Build the ground-truth dossier first: it is the single
+                    # serialization authority; the CSV is derived from it
                     step_dossier = build_step_dossier(
                         events,
                         roots,
@@ -220,22 +228,27 @@ class AlarmSampleGenerator:
                         step_time=formatted_time,
                         total_services=services_created,
                         physical_state=physical_state,
+                        scenario_catalog=self.simulation_engine.propagator.active_scenarios,
                         config=self.config
                     )
                     episode_dossiers.append(step_dossier)
                     all_step_dossiers.append(step_dossier)
+                    summary_steps.append((episode_idx + 1, step_idx + 1,
+                                          step_dossier["alarms"]))
 
-                    # Export to CSV
-                    csv_file = self.alarm_exporter.export_to_csv(
-                        records,
+                    # CSV keeps only non-clear events for legacy compatibility
+                    csv_file = self.alarm_exporter.export_step_csv(
+                        step_dossier["alarms"],
                         episode_idx + 1,
                         step_idx + 1
                     )
+                    total_records += sum(
+                        1 for a in step_dossier["alarms"]
+                        if a.get("event_kind", "raise") != "clear"
+                    )
                 else:
                     print("    Intervention plan produced no events, skipping step")
-                    episode_records.append([])
-
-            all_records.append(episode_records)
+                    summary_steps.append((episode_idx + 1, step_idx + 1, []))
 
             # Step 4: Export episode dossier (ground truth)
             services_snapshot = [
@@ -260,11 +273,7 @@ class AlarmSampleGenerator:
         print("\n" + "=" * 50)
         print("Generating statistics...")
 
-        summary_file = self.alarm_exporter.export_summary_statistics(
-            [step_records for episode_records in all_records for step_records in episode_records],
-            episode_count,
-            steps_per_episode
-        )
+        summary_file = self.alarm_exporter.export_summary_statistics(summary_steps)
 
         # Step 6: Export benchmark parquet and dataset card
         benchmark_file = self.benchmark_exporter.export_benchmark(all_step_dossiers)
@@ -274,12 +283,6 @@ class AlarmSampleGenerator:
         )
 
         # Calculate total records
-        total_records = sum(
-            len(step_records)
-            for episode_records in all_records
-            for step_records in episode_records
-        )
-
         print(f"\nGeneration Complete!")
         print(f"Total records: {total_records}")
         print(f"Topology files: {len(topology_files)}")

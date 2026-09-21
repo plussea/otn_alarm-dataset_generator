@@ -11,24 +11,21 @@ This is an OTN (Optical Transport Network) Advanced Fault Simulation System - a 
 ### Running the Application
 ```bash
 # Primary entry point - Streamlit web interface
-streamlit run otn_advanced_sim.py
+uv run streamlit run otn_advanced_sim.py
 
-# Alternative: Run from core simulation engine directly
-python -m core.simulation_engine
+# Batch dataset generation demo
+uv run python main_generator.py --demo
 ```
 
 ### Installing Dependencies
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
 
 ### Testing
 ```bash
-# Run a specific scenario via CLI
-python -m core.simulation_engine
-
-# Run all 20 fault scenarios
-python core/simulation_engine.py
+# Full test suite (21 tests: thresholds, propagation, executor order, reproducibility)
+uv run pytest tests/ -q
 ```
 
 ## Architecture
@@ -63,9 +60,9 @@ The core modules follow a layered architecture pattern:
 
 4. **[simulation_engine.py](core/simulation_engine.py)** - `OTNSimulationEngine` class
    - Main orchestration layer coordinating all components
-   - `SimulationRequest` / `SimulationResult` dataclasses (result records `target_node` / `target_edge` as ground truth)
-   - Batch execution of all scenarios
-   - Export to JSON/CSV formats
+   - `SimulationRequest` / `SimulationResult` dataclasses (result records `target_node` / `target_edge` as ground truth, plus the cumulative `physical_state` snapshot)
+   - Topology assembly via `engine.load_topology(ng, sm, graph)` — the only supported wiring path (both UI modes and the generator use it)
+   - Scenario enumeration via `list_all_scenarios()` (delegates to the scenario registry)
 
 5. **[physics.py](core/physics.py)** - `OpticalPhysics` class
    - OSNR (Optical Signal-to-Noise Ratio) calculations
@@ -77,11 +74,10 @@ The core modules follow a layered architecture pattern:
 
 6. **[physical_twin.py](core/physical_twin.py)** - `PhysicalTwin` class (Phase 3)
    - Per-link deterministic fiber lengths / span & amplifier layout (seeded)
-   - Baseline rx power / OSNR / link quality from `physics.py` (OSNR via 58 + P_ch − NF − 10·log10(N))
-   - Scenario impairments (S01/S02/S03/S05/S06/S07) degrade or cut links: fault -> state -> alarm
-
-7. **[causal_graph.py](core/causal_graph.py)** - Causal DAG skeleton (Phase 2)
-   - Device / link / service nodes with propagation edges
+   - Baseline rx power / OSNR / link quality from `physics.py` (`estimate_osnr_db`: 58 + P_ch − NF − 10·log10(N) rule-of-thumb, the single OSNR model in the codebase)
+   - Scenario impairments for all physical scenarios (S01–S10, mapped in `core/scenario_registry.py`) degrade or cut links: fault -> state -> alarm. The engine computes cumulative twin state per intervention and passes a physical context to the propagator; the eight state-gated scenarios (S01–S07, S10) derive alarms from measured thresholds (rx power / OSNR / LOS status) instead of replaying templates. S08/S09 (kind `none`, logical-detection scenarios) and all S11–S20 keep template replay.
+   - Per-channel model (stage A): each link carries 40 DWDM channels with deterministic offsets (gain tilt + seeded per-channel variation) via `channel_states()` / `channel_classification()`; S05/S07 service propagation is gated per service by whether its own channel newly crossed a threshold
+   - Gain cascade (S07, kind `gain_cascade`): incident links drop in power + OSNR (node_tx surface); links 2..`cascade_max_depth` hops away keep an OSNR-only penalty decaying by `cascade_osnr_decay` per hop (downstream amplifiers restore power, not OSNR)
 
 ### Frontend (`otn_advanced_sim.py`)
 
@@ -99,21 +95,22 @@ Dataset generation pipeline (entry: `main_generator.py`). Produces four data obj
 3. **`benchmark.parquet`** (`benchmark_exporter.py`) - one row per step: flattened truth fields + features + train/val/test split + difficulty tier (requires pyarrow)
 4. **`dataset_card.md`** (`dataset_card.py`) - governance report: coverage, distributions, long-tail ratio, known biases
 
-`data_collector.py` passes truth fields (`chain_id`, `parent_alarm_id`, `is_suppressed`, `propagation_level`, `service_id`, `event_kind`) through `AlarmRecord`; the 5-column CSV export stays unchanged (non-clear events only). Reproducibility: per-episode and per-step derived seeds (`config.seed + episode_idx`, then `episode_seed * 1000 + step_idx`); stable hashing (`_stable_hash`) replaces built-in `hash()` in core.
+The dossier alarm entries (`truth_builder.py`) are the single serialization authority — truth fields (`chain_id`, `parent_alarm_id`, `is_suppressed`, `propagation_level`, `service_id`, `event_kind`, `evidence`) live there, and the 5-column CSV is derived from them by `alarm_exporter.py` (`build_csv_rows` / `export_step_csv`, non-clear events only). Root-cause records are assembled by `truth_builder.build_root_record` (called from `intervention_executor.py`). Reproducibility: per-episode and per-step derived seeds (`config.seed + episode_idx`, then `episode_seed * 1000 + step_idx`); stable hashing (`_stable_hash`) replaces built-in `hash()` in core.
 
-Phase 2 (causal intervention layer): each step is driven by a declarative `InterventionPlan` (`intervention_sampler.py`, Chaos-Mesh-style) executed by `intervention_executor.py`. Long-tail patterns (`config.long_tail_ratio`, default 0.2): `multi_fault` (concurrent faults, multi-root), `intermittent` (raise/clear oscillation cycles, `duplicate`/`clear` events), `masked` (same-target fault shadowed by a stronger later one), `recovery` (clear events appended). Event timing uses minute offsets within the step (`occur_offset_min`). `core/causal_graph.py` provides the device/link/service DAG skeleton. Multi-root truth lives in `root_causes` (dossier) and `secondary_truths` (benchmark).
+Phase 2 (causal intervention layer): each step is driven by a declarative `InterventionPlan` (`intervention_sampler.py`, Chaos-Mesh-style) executed by `intervention_executor.py`. Long-tail patterns (`config.long_tail_ratio`, default 0.2): `multi_fault` (concurrent faults, multi-root), `intermittent` (raise/clear oscillation cycles, `duplicate`/`clear` events), `masked` (same-target fault shadowed by a stronger later one), `recovery` (clear events appended). Event timing uses minute offsets within the step (`occur_offset_min`). Multi-root truth lives in `root_causes` (dossier) and `secondary_truths` (benchmark).
 
-Phase 3 (physical twin + real calibration): `core/physical_twin.py` turns "fault -> alarm" into "fault -> state -> alarm" — deterministic per-link fiber lengths/spans, baseline rx-power/OSNR/quality from `core/physics.py` (OSNR via the 58 + P_ch − NF − 10·log10(N) rule-of-thumb), and scenario impairments (S01/S02/S03/S05/S06/S07) that degrade or cut links. Each step dossier carries a `physical_state` snapshot; benchmark gains `min_osnr_db`/`min_rx_power_dbm`/`impaired_link_count`/`los_link_count`. `generator/calibration.py` (CausalTime-style) fits alarm-name frequency, severity distribution, inter-arrival jitter, clear delay and co-occurrence from a historical alarm CSV (`config.real_alarm_csv_path`); fitted values drive event-time jitter, recovery clear delay and weighted scenario sampling. Without real data it falls back to the default profile and records the known bias in the dataset card.
+Phase 3 (physical twin + real calibration): `core/physical_twin.py` turns "fault -> alarm" into "fault -> state -> alarm" — deterministic per-link fiber lengths/spans, baseline rx-power/OSNR/quality from `core/physics.py` (`estimate_osnr_db` rule-of-thumb: 58 + P_ch − NF − 10·log10(N); the old `calculate_osnr` model was removed as mathematically broken). For the eight state-gated physical scenarios (S01–S07, S10) the engine computes the twin state under cumulative impairments (`SimulationRequest.intensity` / `prior_impairments`) and hands the propagator a physical context (`PhysicalTwin.extract_context`); alarms are then gated by measured thresholds (e.g. mild S02 attenuation raises nothing, severe attenuation escalates to OTS_LOS). Suppression runs after propagation and matches by same node or same failed edge. Each step dossier carries a `physical_state` snapshot (from the engine result, cumulative across the plan); benchmark gains `min_osnr_db`/`min_rx_power_dbm`/`impaired_link_count`/`los_link_count`. `generator/calibration.py` (CausalTime-style) fits alarm-name frequency, severity distribution, inter-arrival jitter, clear delay and co-occurrence from a historical alarm CSV (`config.real_alarm_csv_path`); fitted values drive event-time jitter, recovery clear delay and weighted scenario sampling. Without real data it falls back to the default profile and records the known bias in the dataset card.
+
+Stage C (time + alarm processing): impairments can carry a time trajectory (`step` / `ramp` / `random_walk`; see `PhysicalTwin.compute_state_series`), and `core/alarm_processing.py` converts the sampled margin series into raise/clear events with hysteresis + soak times. For physical scenarios, `intervention_executor` derives intermittent/recovery lifecycles from this pipeline (alarms re-derived at the first raise time); non-physical scenarios keep the scripted duplicate/clear fallback.
+
+Stage D (measurement model): telemetry != truth. `PhysicalTwin._measure_value` applies Gaussian readout noise + quantization (0.1 dB step, seeded per twin); all decision points — `extract_context` threshold checks, per-channel classification, the stage-C margin series, and alarm `evidence` — run on measured values. Series polls drop out with `config.measurement_missing_prob`. Dossier `physical_state` snapshots keep ground truth (training annotation); measured values appear only in the decision path.
 
 ### UI Modules (`ui/`)
 
-1. **[graph_viz.py](ui/graph_viz.py)** - `NetworkVisualizer` class
-   - PyVis-based interactive network visualization with directed graphs
-   - Color-coded alarm states (normal=grey, LOS=red, AIS=orange, BDI=yellow, OSNR_warning=purple)
-   - Service path highlighting with directional arrows
-   - Node shapes: OXC=diamond, ROADM=dot, OADM=square, HUB=star
-   - HTML generation for Streamlit embedding with UTF-8 encoding
-   - Methods: `create_network_visualization()`, `display_in_streamlit()`, `create_service_path_visualization()`
+- `rack_visualizer.py` - rack/slot configuration UI for manual NE setup
+- `cable_config_dialog.py` - cable & span configuration dialogs
+- `lambda_assignment.py` - wavelength assignment UI
+- `topology_io.py` - manual topology import/export
 
 ## Key Design Patterns
 
@@ -127,8 +124,9 @@ Each of the 20 scenarios (S01-S20) is defined as a `FaultScenario` with:
   - **S11-S20**: Electrical/protocol failures (bus errors, software, DCN, APS, PTP, database)
 
 ### Alarm Propagation Rules
+- **Direction-aware strands (stage B)**: link state is per-direction (`directions.forward/backward`); a fiber cut/attenuation kills only the strand matching the target-edge direction, so only the receiving end sees LOS
 - **Downstream (AIS)**: Alarm Indication Signal propagates toward destination
-- **Upstream (BDI)**: Backward Defect Indication returns to source
+- **Upstream (BDI)**: `OCH_BDI` back-propagates to the source on the intact reverse strand; services flowing opposite to the cut direction are unaffected
 - **Suppression**: Higher-priority alarms suppress lower-priority ones (e.g., OTS_LOS suppresses OMS_LOS_P)
 
 ### Service Path Management
@@ -157,15 +155,15 @@ Each of the 20 scenarios (S01-S20) is defined as a `FaultScenario` with:
 ## Common Operations
 
 ### Adding a New Fault Scenario
-1. Add scenario to `_init_scenarios()` in `enhanced_propagator.py`
-2. Define `primary_alarms` and `derivative_alarms` using `EnhancedAlarmType` enum
-3. Add scenario handler in `simulate_scenario()` if needed
-4. Update scenario categorization logic
+`core/scenario_registry.py` is the single source of truth: scenario definitions (`FaultScenario` with `category` / `impairment`), `SCENARIO_IMPAIRMENTS`, alarm-code mapping, and all derived exports live there; `enhanced_propagator.py` dispatches by `category` and re-exports the registry for backward compatibility.
+1. Add the `FaultScenario` in `scenario_registry.py` (primary/derivative alarms, category, impairment kind)
+2. If it introduces a new impairment kind, extend `PhysicalTwin.compute_state` dispatch
+3. Add golden test case in `tests/`
 
 ### Modifying Alarm Definitions
-- Edit `EnhancedAlarmType` enum in `enhanced_propagator.py`
-- Update `get_alarm_code()` mapping for new alarm codes
-- Add severity classification in `_get_alarm_severity()`
+- Edit the `EnhancedAlarmType` enum in `core/scenario_registry.py` (single source; re-exported via `enhanced_propagator.py` for compatibility)
+- Update `ALARM_CODES` in `scenario_registry.py` for new alarm codes
+- Severity classification lives in `EnhancedAlarmPropagator._get_alarm_severity()`
 
 ### Extending Topology Types
 - Add new method to `NetworkGraph` class
@@ -176,5 +174,3 @@ Each of the 20 scenarios (S01-S20) is defined as a `FaultScenario` with:
 
 - Main app is monolithic (`otn_advanced_sim.py`) with embedded alarm definitions
 - Core modules use relative imports: `from .service_manager import ServiceManager`
-- `sys.path.append` used in some modules for module resolution
-- PyVis visualizations generate HTML files in temp directory for Streamlit display

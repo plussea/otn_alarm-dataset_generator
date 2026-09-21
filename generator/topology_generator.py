@@ -9,9 +9,6 @@ import os
 from typing import Dict, List, Tuple, Any
 import networkx as nx
 
-import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from core.network_graph import NetworkGraph
 from config.config import GeneratorConfig
 
@@ -50,21 +47,26 @@ class TopologyGenerator:
         self.topology_counter[key] += 1
         return f"Topology_{key}_{self.topology_counter[key]}"
 
-    def create_topology(self) -> Tuple[nx.Graph, str, Dict[str, Any]]:
+    def create_topology(self, rng: random.Random = None) -> Tuple[nx.Graph, str, Dict[str, Any]]:
         """
         Create a random topology based on configuration probabilities.
+
+        Args:
+            rng: Injectable randomness source; None falls back to the global
+                ``random`` module (legacy behavior)
 
         Returns:
             Tuple of (networkx_graph, topology_id, topology_info)
         """
+        r = rng if rng is not None else random
         # Randomly choose topology type (90% MESH, 10% RING)
-        if random.random() < self.config.mesh_probability:
+        if r.random() < self.config.mesh_probability:
             topology_type = "MESH"
         else:
             topology_type = "RING"
 
         # Randomly choose node count within range
-        node_count = random.randint(
+        node_count = r.randint(
             self.config.node_count_range[0],
             self.config.node_count_range[1]
         )
@@ -76,10 +78,11 @@ class TopologyGenerator:
         if topology_type == "MESH":
             graph = self.network_graph.create_random_mesh_topology(
                 node_count,
-                self.config.mesh_connectivity
+                self.config.mesh_connectivity,
+                rng=r
             )
         else:
-            graph = self.network_graph.create_ring_topology(node_count)
+            graph = self.network_graph.create_ring_topology(node_count, rng=r)
 
         # Build topology info dict for JSON storage
         topology_info = self._build_topology_info(graph, topology_id, topology_type, node_count)
